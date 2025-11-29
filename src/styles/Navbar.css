@@ -1,0 +1,169 @@
+/*=========================== Navbar Wrapper ===================================================*/
+.navbar-wrapper {
+
+  /*=========================== Navbar Styles ====================================================*/
+  .navbar {
+    backdrop-filter: blur(12px);
+    background: rgba(255, 255, 255, 0.8);
+    border-bottom: 1px solid #ddd6fe;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    width: 100%;
+  }
+
+  /* Container aligned with landing page sections */
+  .nav-container {
+    max-width: 1200px; /* same as landing page sections */
+    margin: 0 auto;
+    padding: 0 2rem;
+    display: flex;
+    justify-content: space-between; /* logo left, links right */
+    align-items: center;
+    height: 4.5rem;
+    flex-wrap: wrap;
+  }
+
+  /*=========================== Logo ==========================================================*/
+  .nav-logo {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    text-decoration: none;
+    flex: 1; /* take left space */
+    justify-content: flex-start;
+  }
+
+  .logo-icon {
+    width: 2.5rem;
+    height: 2.5rem;
+    background: linear-gradient(135deg, #7c3aed, #ec4899);
+    border-radius: 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: black;
+    font-weight: bold;
+    box-shadow: 0 4px 6px rgba(124, 58, 237, 0.2);
+    transition: transform 0.2s ease;
+  }
+
+  .logo-icon:hover {
+    transform: scale(1.05);
+  }
+
+  .logo-text {
+    font-size: 1.25rem;
+    font-weight: bold;
+    background: linear-gradient(90deg, #7c3aed, #ec4899);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /*=========================== Links ==========================================================*/
+  .nav-links {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: flex-end; /* links right */
+    flex: 1;
+  }
+
+  .nav-links a {
+    text-decoration: none;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    transition: all 0.2s ease;
+    font-weight: 500;
+  }
+
+  .nav-links a:hover {
+    background: #f3e8ff;
+    color: #7c3aed;
+  }
+
+  .nav-button-primary {
+    background: linear-gradient(90deg, #7c3aed, #ec4899);
+    color: white;
+  }
+
+  .nav-button-primary:hover {
+    box-shadow: 0 5px 15px rgba(124, 58, 237, 0.3);
+    transform: scale(1.05);
+  }
+
+  .nav-button-secondary {
+    background: white;
+    color: #7c3aed;
+    border: 1px solid #ddd6fe;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .nav-button-secondary:hover {
+    box-shadow: 0 4px 10px rgba(124, 58, 237, 0.15);
+  }
+
+  /*=========================== User/Stars =====================================================*/
+  .user-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #fef3c7;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+  }
+
+  .user-info svg {
+    width: 1rem;
+    height: 1rem;
+    fill: #facc15;
+    stroke: #f59e0b;
+  }
+
+  /*=========================== Mobile Menu =====================================================*/
+  .mobile-menu {
+    display: none;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem 0;
+    border-top: 1px solid #ddd6fe;
+  }
+
+  .mobile-menu a {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    text-decoration: none;
+    color: #4b5563;
+  }
+
+  .mobile-menu a:hover {
+    background: #f3e8ff;
+    color: #7c3aed;
+  }
+
+  /*=========================== Responsive =====================================================*/
+  @media (max-width: 1024px) {
+    .nav-container {
+      padding: 0 1.5rem;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .nav-links .desktop-only {
+      display: none;
+    }
+    .mobile-menu {
+      display: flex;
+    }
+    .mobile-nav-button {
+      display: flex;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+    }
+  }
+}
+/*=========================== END Navbar Wrapper =================================================*/
