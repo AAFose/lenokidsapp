@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle, XCircle, Trophy } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
@@ -10,12 +10,19 @@ import TestingVideo from '../videos/TestingVideo.mp4';
 
 const BASE_URL = 'http://localhost:5000/api';
 
-export default function Storytelling() {
-  const { addActivity, updateSkillLevel, addStars, child, progress, updateChildProgress } = useAppContext();
+export default function ClassesGames() {
+  const {
+    addActivity,
+    updateSkillLevel,
+    addStars,
+    child,
+    progress,
+    updateChildProgress,
+  } = useAppContext();
 
   // -------------------- STATE --------------------
-  const [levelId, setLevelId] = useState(1);
-  const [level, setLevel] = useState(null);
+  const [levelId, setLevelId] = useState(1); 
+  const [level, setLevel] = useState(null); 
   const [sessions, setSessions] = useState([]);
   const [sessionIndex, setSessionIndex] = useState(0);
   const [session, setSession] = useState(null);
@@ -32,6 +39,11 @@ export default function Storytelling() {
   const [isLevelComplete, setIsLevelComplete] = useState(false);
   const [levelScore, setLevelScore] = useState(0);
 
+  // VIDEO STATE
+  const [videoWatched, setVideoWatched] = useState(false);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const videoRef = useRef(null);
+
   const lessonType = 'Classes & Games';
 
   // -------------------- LOAD LEVEL --------------------
@@ -41,19 +53,26 @@ export default function Storytelling() {
 
   // -------------------- LOAD SESSION --------------------
   useEffect(() => {
-    if (sessions.length) {
-      setCurrentQuestion(0);
-      setSelectedAnswer(null);
-      setShowFeedback(false);
-      setScore(0);
-      setShowQuestions(false);
-      setIsComplete(false);
-
-      const newSession = sessions[sessionIndex];
-      setSession(newSession);
-      loadQuestions(newSession.sessionid);
-    }
+    if (!sessions || sessions.length === 0) return;
+    resetSessionState();
+    const newSession = sessions[sessionIndex];
+    setSession(newSession);
+    loadQuestions(newSession.sessionid);
   }, [sessionIndex, sessions]);
+
+  // -------------------- HELPERS --------------------
+  const resetSessionState = () => {
+    setCurrentQuestion(0);
+    setSelectedAnswer(null);
+    setShowFeedback(false);
+    setScore(0);
+    setShowQuestions(false);
+    setIsComplete(false);
+    setQuestions([]);
+    setAnswers([]);
+    setVideoWatched(false);
+    setVideoDuration(0);
+  };
 
   const loadLevel = async (id) => {
     try {
@@ -62,13 +81,15 @@ export default function Storytelling() {
       setLevel(levelRes.data);
 
       const sessionRes = await axios.get(`${BASE_URL}/sessions/${id}`);
-      if (!sessionRes.data.length) throw new Error('No sessions found for this level');
+      if (!sessionRes.data || sessionRes.data.length === 0) {
+        throw new Error('No sessions found for this level');
+      }
 
       setSessions(sessionRes.data);
       setSessionIndex(0);
       setSessionScores([]);
     } catch (err) {
-      console.error(err);
+      console.error('loadLevel error:', err);
       setErrorMessage('No more levels available. You completed everything 🎉');
     }
   };
@@ -77,9 +98,10 @@ export default function Storytelling() {
     try {
       const qRes = await axios.get(`${BASE_URL}/questions/session/${sessionId}`);
       let data = qRes.data.data || [];
-      data = data.map(q => ({
+
+      data = data.map((q) => ({
         ...q,
-        options: Array.isArray(q.options) ? q.options : q.options?.split(',') || []
+        options: Array.isArray(q.options) ? q.options : q.options?.split(',') || [],
       }));
 
       setQuestions(data);
@@ -91,7 +113,7 @@ export default function Storytelling() {
       setShowFeedback(false);
       setIsComplete(false);
     } catch (err) {
-      console.error(err);
+      console.error('loadQuestions error:', err);
       setErrorMessage('No questions found for this session');
     }
   };
@@ -99,16 +121,18 @@ export default function Storytelling() {
   // -------------------- SUBMIT ANSWER --------------------
   const handleSubmit = () => {
     setShowFeedback(true);
+    if (!questions || !questions[currentQuestion]) return;
+
     const correctIndex = questions[currentQuestion].correctindex;
     const isCorrect = selectedAnswer === correctIndex;
 
     if (isCorrect) addStars(10);
 
-    setAnswers(prev => {
+    setAnswers((prev) => {
       const newAnswers = [...prev];
       newAnswers[currentQuestion] = isCorrect;
-      const correctCount = newAnswers.filter(a => a).length;
-      const percentage = Math.round((correctCount / questions.length) * 100);
+      const correctCount = newAnswers.filter((a) => a).length;
+      const percentage = questions.length ? Math.round((correctCount / questions.length) * 100) : 0;
       setScore(percentage);
       return newAnswers;
     });
@@ -117,7 +141,7 @@ export default function Storytelling() {
   // -------------------- NEXT QUESTION / SESSION --------------------
   const handleNext = () => {
     if (currentQuestion < questions.length - 1) {
-      setCurrentQuestion(prev => prev + 1);
+      setCurrentQuestion((prev) => prev + 1);
       setSelectedAnswer(null);
       setShowFeedback(false);
     } else {
@@ -129,24 +153,45 @@ export default function Storytelling() {
     addActivity({ type: lessonType, topic: session?.name, score, timeSpent: 1 });
     updateSkillLevel(lessonType, score > 80 ? 2 : 1);
 
-    // -------------------- Update child progress --------------------
-    if (child?.id) {
-      await updateChildProgress(levelId, session.sessionid, score, true);
+    const payloadLevelId = level?.levelid ?? level?.id ?? levelId;
+    const payloadSessionId = session?.sessionid ?? session?.id;
+
+    if (child?.id && payloadSessionId) {
+      try {
+        await updateChildProgress(Number(payloadLevelId), Number(payloadSessionId), Number(score), true);
+      } catch (err) {
+        console.error('Error in updateChildProgress:', err);
+      }
     }
 
-    setSessionScores(prev => [...prev, score]);
+    const newSessionScores = [...sessionScores, score];
+    setSessionScores(newSessionScores);
+    setIsComplete(true);
+    setShowQuestions(false);
 
     if (sessionIndex < sessions.length - 1) {
-      setSessionIndex(prev => prev + 1);
+      setSessionIndex((prev) => prev + 1);
     } else {
-      const totalScore = [...sessionScores, score].reduce((acc, s) => acc + s, 0);
-      const avgScore = Math.round(totalScore / sessions.length);
+      const totalScore = newSessionScores.reduce((acc, s) => acc + s, 0);
+      const avgScore = sessions.length ? Math.round(totalScore / sessions.length) : 0;
       setLevelScore(avgScore);
       setIsLevelComplete(true);
     }
+  };
 
-    setIsComplete(true);
-    setShowQuestions(false);
+  // -------------------- VIDEO HANDLERS --------------------
+  const handleLoadedMetadata = () => {
+    if (videoRef.current) {
+      setVideoDuration(Math.floor(videoRef.current.duration));
+    }
+  };
+
+  const handleTimeUpdate = () => {
+    if (videoRef.current && videoDuration) {
+      if (Math.floor(videoRef.current.currentTime) >= videoDuration * 0.95) {
+        setVideoWatched(true);
+      }
+    }
   };
 
   // -------------------- ERROR UI --------------------
@@ -154,7 +199,9 @@ export default function Storytelling() {
     return (
       <div className="storytelling-wrapper error-wrapper">
         <p className="error-message">{errorMessage}</p>
-        <Link to="/child-dashboard" className="btn-primary">Back to Dashboard</Link>
+        <Link to="/child-dashboard" className="btn-primary">
+          Back to Dashboard
+        </Link>
       </div>
     );
   }
@@ -172,10 +219,11 @@ export default function Storytelling() {
               <p>You scored {levelScore}% and can move to the next level.</p>
               <button
                 onClick={() => {
-                  setLevelId(prev => prev + 1);
+                  setLevelId((prev) => prev + 1);
                   setSessionScores([]);
                   setIsLevelComplete(false);
                   setIsComplete(false);
+                  setLevelScore(0);
                 }}
                 className="btn-primary"
               >
@@ -193,6 +241,7 @@ export default function Storytelling() {
                   setSessionScores([]);
                   setIsLevelComplete(false);
                   setIsComplete(false);
+                  setLevelScore(0);
                 }}
                 className="btn-primary"
               >
@@ -231,29 +280,44 @@ export default function Storytelling() {
   return (
     <div className="storytelling-wrapper">
       <div className="current-level-session">
-        <h4>Level: {level?.name}</h4>
-        <h5>Session: {session?.name}</h5>
+        <h4>Level: {level?.name ?? `Level ${levelId}`}</h4>
+        <h5>Session: {session?.name ?? ''}</h5>
       </div>
 
       <header className="lesson-header">
-        <Link to="/child-dashboard"><ArrowLeft /></Link>
+        <Link to="/child-dashboard">
+          <ArrowLeft />
+        </Link>
         <div>
           <small>{lessonType}</small>
           <h4>{session?.name}</h4>
         </div>
-        <span>Question {currentQuestion + 1} of {questions.length}</span>
+        <span>
+          Question {currentQuestion + 1} of {questions.length}
+        </span>
       </header>
 
       <div className="lesson-grid">
         <div className="left-panel">
           <div className="card video-card">
-            <video width="100%" height="220" controls>
+            <video
+              ref={videoRef}
+              width="100%"
+              height="220"
+              controls
+              onLoadedMetadata={handleLoadedMetadata}
+              onTimeUpdate={handleTimeUpdate}
+            >
               <source src={TestingVideo} type="video/mp4" />
               Your browser does not support the video tag.
             </video>
 
             {!showQuestions && (
-              <button className="btn-primary mt-4" onClick={() => setShowQuestions(true)}>
+              <button
+                className={`btn-primary mt-4 ${videoWatched ? 'active' : 'inactive'}`}
+                disabled={!videoWatched}
+                onClick={() => setShowQuestions(true)}
+              >
                 Start Questions
               </button>
             )}
