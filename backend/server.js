@@ -1,8 +1,6 @@
 // server.js
 const express = require('express');
 const cors = require("cors");
-
-
 require('dotenv').config();
 
 const app = express();
@@ -21,6 +19,8 @@ const questionRoutes = require("./src/routes/questions");
 const answerRoutes = require("./src/routes/answers");
 const videoLogsRoutes = require("./src/routes/videoLogs");
 const videosRouter = require("./src/routes/video");
+const registrationRoutes = require("./src/routes/registrationRoute"); 
+const loginRoutes = require('./src/routes/loginRoute');
 
 // Use routes with proper prefixes
 app.use('/api/levels', levelsRouter);
@@ -33,6 +33,8 @@ app.use('/api/answers', answerRoutes);
 app.use('/api/progress', progressRouter);
 app.use('/api/video-logs', videoLogsRoutes);
 app.use('/api/videos', videosRouter);
+app.use('/api/registration', registrationRoutes); 
+app.use('/api/login', loginRoutes);
 
 // Root route for quick testing
 app.get('/', (req, res) => {

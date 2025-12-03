@@ -1,0 +1,102 @@
+.registration-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 2rem;
+  min-height: 100vh;
+  background-color: #f9f9f9;
+}
+
+.registration-wrapper .card {
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+  padding: 2rem;
+  width: 100%;
+  max-width: 500px;
+  margin-bottom: 1.5rem;
+}
+
+.registration-wrapper .form-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.registration-wrapper .form-header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.registration-wrapper form label {
+  display: block;
+  font-weight: 500;
+  margin-top: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.registration-wrapper form input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #ccc;
+  font-size: 1rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.registration-wrapper form input:focus {
+  border-color: #7c3aed;
+}
+
+.registration-wrapper .error-message {
+  color: #dc2626;
+  font-weight: 500;
+  margin-bottom: 0.5rem;
+}
+
+.registration-wrapper .btn-primary {
+  background-color: #7c3aed;
+  color: #fff;
+  padding: 0.75rem 1.5rem;
+  border-radius: 10px;
+  border: none;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 1rem;
+  transition: background-color 0.2s ease;
+}
+
+.registration-wrapper .btn-primary:hover {
+  background-color: #5b21b6;
+}
+
+.registration-wrapper .tc-buttons {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 2rem;
+}
+
+.registration-wrapper .tc-buttons .btn-primary {
+  width: 45%;
+}
+
+.registration-wrapper .pdf-container {
+  margin-top: 1rem;
+  margin-bottom: 2rem;
+}
+
+@media (max-width: 600px) {
+  .registration-wrapper .card {
+    padding: 1.5rem;
+  }
+
+  .registration-wrapper .form-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+}

@@ -1,14 +1,11 @@
-const express = require("express");
+const express = require('express');
 const router = express.Router();
-const {
-  updateProgress,
-  getUserProgress
-} = require("../controllers/progressController");
+const progressController = require('../controllers/progressController');
 
-// Update session progress
-router.post("/update", updateProgress);
+// Route to update or insert progress
+router.post('/update', progressController.updateProgress);
 
-// Get user progress
-router.get("/user/:userId", getUserProgress);
+// Route to get all progress for a child
+router.get('/:childId', progressController.getChildProgress);
 
 module.exports = router;

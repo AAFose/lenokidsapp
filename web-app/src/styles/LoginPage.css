@@ -1,0 +1,77 @@
+/* LoginPage.css */
+.login-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background-color: #f9fafb;
+  padding: 2rem;
+  box-sizing: border-box;
+}
+
+.login-wrapper .card {
+  width: 100%;
+  max-width: 480px;
+  background-color: #fff;
+  border-radius: 1rem;
+  padding: 2rem;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.login-wrapper .form-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.login-wrapper .welcome-message {
+  font-size: 0.95rem;
+  color: #333;
+  margin-bottom: 1rem;
+}
+
+.login-wrapper label {
+  display: block;
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+  color: #111;
+}
+
+.login-wrapper input {
+  width: 100%;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid #d1d5db;
+  outline: none;
+  font-size: 0.95rem;
+}
+
+.login-wrapper input:focus {
+  border-color: #6366f1;
+}
+
+.login-wrapper .btn-primary {
+  display: inline-block;
+  width: 100%;
+  background-color: #6366f1;
+  color: #fff;
+  padding: 0.7rem;
+  border-radius: 0.5rem;
+  border: none;
+  cursor: pointer;
+  margin-top: 1.5rem;
+  font-size: 1rem;
+  transition: background-color 0.2s;
+}
+
+.login-wrapper .btn-primary:hover {
+  background-color: #4f46e5;
+}
+
+.login-wrapper .error-message {
+  color: #dc2626;
+  font-size: 0.9rem;
+  margin-bottom: 0.8rem;
+}

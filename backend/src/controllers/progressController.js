@@ -1,14 +1,14 @@
 const pool = require("../config/database");
 
-// Update or insert progress for a user + session
+// Update or insert progress for a child + session
 exports.updateProgress = async (req, res) => {
-  const { userId, sessionId, isCompleted, percentage } = req.body;
+  const { childId, levelId, sessionId, completed, score } = req.body;
 
   try {
     // Check if progress exists
     const existing = await pool.query(
-      `SELECT * FROM progress WHERE userid = $1 AND sessionid = $2`,
-      [userId, sessionId]
+      `SELECT * FROM progress WHERE childid = $1 AND levelid = $2 AND sessionid = $3`,
+      [childId, levelId, sessionId]
     );
 
     let result;
@@ -17,26 +17,26 @@ exports.updateProgress = async (req, res) => {
       // Update
       result = await pool.query(
         `UPDATE progress
-         SET iscompleted = $1,
-             percentage = $2,
-             updatedat = NOW()
-         WHERE userid = $3 AND sessionid = $4
+         SET completed = $1,
+             score = $2,
+             updated_at = NOW()
+         WHERE childid = $3 AND levelid = $4 AND sessionid = $5
          RETURNING *`,
-        [isCompleted, percentage, userId, sessionId]
+        [completed, score, childId, levelId, sessionId]
       );
     } else {
       // Insert
       result = await pool.query(
-        `INSERT INTO progress (userid, sessionid, iscompleted, percentage, updatedat)
-         VALUES ($1, $2, $3, $4, NOW())
+        `INSERT INTO progress (childid, levelid, sessionid, completed, score, updated_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())
          RETURNING *`,
-        [userId, sessionId, isCompleted, percentage]
+        [childId, levelId, sessionId, completed, score]
       );
     }
 
     res.json({
       message: "Progress updated successfully",
-      progress: result.rows[0]
+      progress: result.rows[0],
     });
 
   } catch (error) {
@@ -45,25 +45,24 @@ exports.updateProgress = async (req, res) => {
   }
 };
 
-
-// Get all progress for a user
-exports.getUserProgress = async (req, res) => {
-  const userId = req.params.userId;
+// Get all progress for a child
+exports.getChildProgress = async (req, res) => {
+  const childId = req.params.childId;
 
   try {
     const result = await pool.query(
       `SELECT p.*, s.title AS sessiontitle
        FROM progress p
        LEFT JOIN sessions s ON p.sessionid = s.sessionid
-       WHERE p.userid = $1
-       ORDER BY p.sessionid ASC`,
-      [userId]
+       WHERE p.childid = $1
+       ORDER BY p.levelid ASC, p.sessionid ASC`,
+      [childId]
     );
 
     res.json(result.rows);
 
   } catch (error) {
-    console.error("Error fetching user progress:", error);
+    console.error("Error fetching child progress:", error);
     res.status(500).json({ error: "Server error" });
   }
 };
