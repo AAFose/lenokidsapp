@@ -1,37 +1,57 @@
 {
-  "name": "web-app",
-  "version": "0.1.0",
-  "private": true,
+  "name": "lenokids-unified",
+  "version": "1.0.0",
+  "description": "LenoKids Unified Application - Web App, API, and WhatsApp Bot",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "concurrently --names \"SERVER,CLIENT\" --prefix-colors \"blue,green\" \"npm run server:dev\" \"npm run client:dev\"",
+    "server:dev": "cross-env NODE_ENV=development PORT=3001 nodemon server.js",
+    "client:dev": "cd src/client && cross-env BROWSER=chrome PORT=3000 react-scripts start",
+    "client:build": "cd src/client && npx react-scripts build",
+    "build": "npm run client:build",
+    "install:all": "npm install",
+    "azure-build": "npm install && npm run build"
+  },
+  "keywords": [
+    "lenokids",
+    "education",
+    "learning"
+  ],
+  "author": "Athenkosi",
+  "license": "ISC",
   "dependencies": {
+    "@azure/cosmos": "^4.0.0",
+    "@azure/storage-blob": "^12.29.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^13.5.0",
+    "autoprefixer": "^10.4.22",
+    "axios": "^1.6.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^4.22.1",
+    "helmet": "^7.1.0",
+    "lucide-react": "^0.555.0",
+    "morgan": "^1.10.0",
+    "natural": "^6.10.4",
+    "nodemailer": "^7.0.11",
+    "pg": "^8.16.3",
+    "postcss": "^8.5.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.9.6",
     "react-scripts": "5.0.1",
-    "web-vitals": "^2.1.4",
-    "lucide-react": "^0.555.0",
-    "@testing-library/react": "^16.3.0",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/user-event": "^13.5.0",
-    "@testing-library/dom": "^10.4.1"
-  },
-  "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject",
-    "lint": "eslint ./src --ext .js,.jsx,.ts,.tsx",
-    "lint:fix": "eslint ./src --ext .js,.jsx,.ts,.tsx --fix"
-  },
-  "eslintConfig": {
-    "extends": ["react-app", "react-app/jest"]
-  },
-  "browserslist": {
-    "production": [">0.2%", "not dead", "not op_mini all"],
-    "development": ["last 1 chrome version", "last 1 firefox version", "last 1 safari version"]
+    "tailwindcss": "^4.1.17",
+    "web-vitals": "^2.1.4"
   },
   "devDependencies": {
-    "autoprefixer": "^10.4.22",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.17"
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=9.0.0"
   }
 }

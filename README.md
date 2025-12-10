@@ -1,40 +1,121 @@
-# Lenokids
+# LenoKids Unified Application
 
-📖 Overview  
-Lenokids is an innovative educational platform that helps children aged 5-13 improve their reading, writing, spelling, and comprehension skills through interactive lessons and games. Our unique approach combines the accessibility of WhatsApp with a rich web application, providing personalized learning experiences that adapt to each child's progress.
+Unified Node.js application combining web app, API server, and WhatsApp bot.
 
-🎯 Why Lenokids?  
-- **Dual Access:** Learn via WhatsApp on parent's phone or through our web app  
-- **Adaptive Learning:** AI-powered system adjusts difficulty based on performance  
-- **Child-Safe:** COPPA-compliant with strict privacy protections  
-- **Engaging Content:** Games, stories, and interactive lessons that kids love  
-- **Progress Tracking:** Real-time monitoring for parents and educators  
+## Structure
 
-🚀 Quick Start  
+```
+lenokids-unified/
+├── server.js                 # Main entry point
+├── package.json              # Root dependencies
+├── web.config                # Azure Web App configuration
+├── src/
+│   ├── server/              # Express API server
+│   │   ├── config/          # Cosmos DB, Azure, WhatsApp configs
+│   │   ├── controllers/     # API controllers
+│   │   ├── routes/          # API routes
+│   │   ├── services/        # Business logic services
+│   │   └── middleware/      # Express middleware
+│   ├── client/              # React frontend
+│   │   └── src/            # React source code
+│   └── whatsapp/           # WhatsApp Cloud API integration
+│       ├── handlers/       # Webhook and message handlers
+│       ├── flows/          # Conversation flows
+│       └── services/       # WhatsApp API service
+└── build/                   # React build output (generated)
+```
 
-**For Parents & Users**  
-**Option 1: WhatsApp (Recommended)**  
-1. Save +1-555-LENO-KIDS to your contacts  
-2. Send "HELLO" to start learning  
-3. Follow the onboarding instructions  
+## Setup
 
-**Option 2: Web App**  
-1. Visit app.lenokids.com  
-2. Create a parent account  
-3. Add your child's profile  
-4. Start learning!  
+### 1. Install Dependencies
 
-**For Developers**  
 ```bash
-# Clone and setup in 5 minutes
-git clone https://github.com/lenokids/lenokids.git
-cd lenokids
-./scripts/setup.sh
+npm install
+cd src/client && npm install && cd ../..
+```
 
-# Start all services
-docker-compose up -d
+### 2. Environment Variables
 
-# Access applications:
-# - Web App: http://localhost:3000
-# - API: http://localhost:3001
-# - Admin: http://localhost:3002
+Create a `.env` file in the root directory:
+
+```env
+# Server
+PORT=3000
+NODE_ENV=production
+
+# Cosmos DB
+COSMOS_DB_ENDPOINT=https://your-account.documents.azure.com:443/
+COSMOS_DB_KEY=your_cosmos_db_key
+COSMOS_DB_DATABASE_ID=lenokids
+
+# WhatsApp Cloud API
+WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
+WHATSAPP_ACCESS_TOKEN=your_access_token
+WHATSAPP_VERIFY_TOKEN=your_verify_token
+WHATSAPP_APP_SECRET=your_app_secret
+
+# Azure Storage
+AZURE_STORAGE_CONNECTION_STRING=your_connection_string
+AZURE_STORAGE_CONTAINER_NAME=lenokids-media
+AZURE_STORAGE_ACCOUNT_NAME=your_storage_account_name
+```
+
+### 3. Build Client
+
+```bash
+npm run client:build
+```
+
+### 4. Start Server
+
+```bash
+npm start
+```
+
+For development:
+
+```bash
+npm run dev
+```
+
+## Features
+
+- **Unified Server**: Single Node.js process serving API, React app, and WhatsApp webhook
+- **Cosmos DB**: NoSQL database for scalable data storage
+- **WhatsApp Cloud API**: Official Meta WhatsApp API integration
+- **Azure Web App Ready**: Configured for Azure deployment
+
+## API Endpoints
+
+- `/api/health` - Health check
+- `/api/levels` - Level management
+- `/api/sessions` - Session management
+- `/api/questions` - Question management
+- `/api/progress` - Progress tracking
+- `/api/registration` - User registration
+- `/api/login` - User authentication
+- And more...
+
+## WhatsApp Webhook
+
+- `/webhook/whatsapp` - WhatsApp Cloud API webhook endpoint
+
+## Deployment
+
+### Azure Web App
+
+1. Create Azure Web App
+2. Configure environment variables in Azure Portal
+3. Deploy code (GitHub Actions, Azure DevOps, or direct deployment)
+4. Set startup command: `node server.js`
+
+The `web.config` file is already configured for Azure IIS.
+
+## Development
+
+- `npm start` - Start production server
+- `npm run dev` - Start development (server + client)
+- `npm run server:dev` - Start server only (with nodemon)
+- `npm run client:dev` - Start React dev server only
+- `npm run client:build` - Build React app
+
