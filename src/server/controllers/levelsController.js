@@ -29,27 +29,44 @@ exports.getLevelById = async (req, res) => {
   const { levelId } = req.params;
   
   try {
+    // Convert levelId to integer (database stores levelid as INTEGER)
+    const levelIdInt = parseInt(levelId, 10);
+    
+    if (isNaN(levelIdInt)) {
+      console.warn(`⚠️  Invalid levelId format: "${levelId}". Expected integer.`);
+      return res.status(400).json({ error: `Invalid level ID format: "${levelId}". Expected integer.` });
+    }
+    
+    console.log(`🔍 Fetching level with ID: ${levelIdInt} (parsed from "${levelId}")`);
+    
     // Get level
-    const levelResult = await pool.query('SELECT * FROM levels WHERE levelid = $1', [levelId]);
+    const levelResult = await pool.query('SELECT * FROM levels WHERE levelid = $1', [levelIdInt]);
     
     if (levelResult.rows.length === 0) {
+      console.warn(`⚠️  Level ${levelIdInt} not found in database`);
       return res.status(404).json({ error: 'Level not found' });
     }
 
     const level = levelResult.rows[0];
+    console.log(`✅ Found level: ${level.name} (ID: ${level.levelid})`);
 
     // Get sessions for this level
     const sessionsResult = await pool.query(
       'SELECT * FROM sessions WHERE levelid = $1 ORDER BY session_order ASC',
-      [levelId]
+      [levelIdInt]
     );
+
+    console.log(`✅ Found ${sessionsResult.rows.length} session(s) for level ${levelIdInt}`);
 
     res.json({
       ...level,
       sessions: sessionsResult.rows
     });
   } catch (err) {
-    console.error('Error fetching level:', err);
+    console.error('❌ Error fetching level:', err);
+    console.error('   Error code:', err.code);
+    console.error('   Error message:', err.message);
+    
     // Handle all database connection/authentication errors gracefully
     if (err.code === 'ECONNREFUSED' || 
         err.code === 'ENOTFOUND' || 
@@ -60,7 +77,7 @@ exports.getLevelById = async (req, res) => {
         err.message.includes('Connection terminated') ||
         err.message.includes('password authentication failed')) {
       console.warn('⚠️  Database not connected or table missing - returning 404 for testing');
-      return res.status(404).json({ error: 'Level not found - database not connected' });
+      return res.status(404).json({ error: 'Level not found - database not connected', details: err.message });
     }
     res.status(500).json({ error: 'Failed to fetch level', details: err.message });
   }

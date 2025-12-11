@@ -10,6 +10,10 @@ exports.updateProgress = async (req, res) => {
   completed = Boolean(completed);
   score = Number(score || 0);
 
+  // Calculate unlockGame (85% rule) and canProgress (50% rule)
+  const unlockGame = score >= 85;
+  const canProgress = score >= 50;
+
   try {
     const progressId = `${childId}_${levelId}_${sessionId}`;
     const existing = await cosmosService.getItem('progress', progressId, childId);
@@ -19,7 +23,7 @@ exports.updateProgress = async (req, res) => {
       childid: childId,
       levelid: levelId,
       sessionid: sessionId,
-      completed,
+      completed: canProgress, // Use canProgress for completed flag
       score,
       updatedAt: new Date().toISOString()
     };
@@ -29,6 +33,9 @@ exports.updateProgress = async (req, res) => {
       res.json({
         success: true,
         message: "Progress updated successfully",
+        score: score,
+        unlockGame: unlockGame,
+        canProgress: canProgress,
         progress: updated,
       });
     } else {
@@ -37,6 +44,9 @@ exports.updateProgress = async (req, res) => {
       res.json({
         success: true,
         message: "Progress created successfully",
+        score: score,
+        unlockGame: unlockGame,
+        canProgress: canProgress,
         progress: created,
       });
     }

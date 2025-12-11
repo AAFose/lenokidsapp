@@ -36,6 +36,8 @@ export default function ClassesGames() {
   const [sessionScores, setSessionScores] = useState([]);
   const [isLevelComplete, setIsLevelComplete] = useState(false);
   const [levelScore, setLevelScore] = useState(0);
+  const [sessionUnlockGame, setSessionUnlockGame] = useState(false); // Track if current session unlocks game
+  const [sessionCanProgress, setSessionCanProgress] = useState(false); // Track if current session allows progression
 
   // VIDEO STATE
   const [videoWatched, setVideoWatched] = useState(false);
@@ -92,6 +94,8 @@ export default function ClassesGames() {
     setVideoDuration(0);
     setVideoError(false);
     setErrorMessage(''); // Clear any previous error messages
+    setSessionUnlockGame(false);
+    setSessionCanProgress(false);
   };
 
   const loadLevel = async (id) => {
@@ -270,6 +274,13 @@ export default function ClassesGames() {
 
   const handleSessionComplete = async () => {
     const finalScore = score; // Use current score which is already calculated
+    
+    // Calculate unlockGame (85% rule) for current session
+    const unlockGame = finalScore >= 85;
+    
+    // Store flag for current session (game unlock only)
+    setSessionUnlockGame(unlockGame);
+    
     addActivity({ type: lessonType, topic: session?.name, score: finalScore, timeSpent: 1 });
     updateSkillLevel(lessonType, finalScore > 80 ? 2 : 1);
 
@@ -278,25 +289,42 @@ export default function ClassesGames() {
 
     if (child?.id && payloadSessionId) {
       try {
+        // Always save progress, regardless of score (sessions always allow progression)
         await updateChildProgress(Number(payloadLevelId), Number(payloadSessionId), Number(finalScore), true);
       } catch (err) {
         console.error('Error in updateChildProgress:', err);
       }
     }
 
-    // Update session scores and mark as complete
+    // Update session scores - always add the score
     const newSessionScores = [...sessionScores, finalScore];
     setSessionScores(newSessionScores);
+    
+    // Always mark session as complete and allow progression to next session
     setIsComplete(true);
     setShowQuestions(false);
     
-    // Check if this was the last session - if so, calculate level score immediately
+    // Check if this was the last session - if so, calculate level score and check 50% rule
     if (sessionIndex >= sessions.length - 1) {
       const totalScore = newSessionScores.reduce((acc, s) => acc + s, 0);
       const avgScore = sessions.length ? Math.round(totalScore / sessions.length) : 0;
       setLevelScore(avgScore);
-      setIsLevelComplete(true);
-      setIsComplete(false); // Don't show session complete screen, go straight to level complete
+      
+      // Check if level score >= 50% (canProgress rule)
+      const canProgress = avgScore >= 50;
+      setSessionCanProgress(canProgress);
+      
+      if (canProgress) {
+        // Level passed - show level complete screen
+        setIsLevelComplete(true);
+        setIsComplete(false); // Don't show session complete screen, go straight to level complete
+      } else {
+        // Level failed (< 50%) - restart from session 1
+        setIsLevelComplete(true);
+        setIsComplete(false);
+        setShowQuestions(false);
+        // Reset to session 1 will happen in the level complete UI
+      }
     }
     // Auto-advance to next session is handled by useEffect hook below
   };
@@ -489,7 +517,9 @@ export default function ClassesGames() {
 
   // -------------------- LEVEL COMPLETION UI --------------------
   if (isLevelComplete) {
-    const passed = levelScore >= 85; // Changed threshold to 85%
+    // Calculate flags: unlockGame (85% rule) and canProgress (50% rule)
+    const unlockGame = levelScore >= 85;
+    const canProgress = levelScore >= 50;
     const allLevelsCompleted = levelScore === 100 && !level; // Special case: all levels done
     const pokiGamesUrl = 'https://poki.com'; // Poki games URL
     
@@ -562,28 +592,32 @@ export default function ClassesGames() {
                 </button>
               </div>
             </>
-          ) : passed ? (
+          ) : canProgress ? (
             <>
               <Trophy size={64} style={{ marginBottom: '24px', color: '#FFD700' }} />
               <h2 style={{ fontSize: '32px', marginBottom: '16px', fontWeight: '700' }}>
-                Congratulations! 🎉
+                {unlockGame ? 'Congratulations! 🎉' : 'Good Job! 👍'}
               </h2>
               <p style={{ fontSize: '20px', marginBottom: '8px' }}>
                 You scored <strong style={{ fontSize: '24px' }}>{levelScore}%</strong>!
               </p>
               <p style={{ fontSize: '16px', marginBottom: '32px', opacity: 0.9 }}>
-                Excellent work! You've mastered this level! 🌟
+                {unlockGame 
+                  ? 'Excellent work! You\'ve mastered this level! 🌟'
+                  : 'You can progress to the next level! Keep practicing to unlock the game! 💪'}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', alignItems: 'center' }}>
-                <button
-                  onClick={() => {
-                    window.open(pokiGamesUrl, '_blank');
-                  }}
-                  className="btn-primary"
-                  style={{ minWidth: '200px', padding: '14px 24px', fontSize: '16px', fontWeight: '600' }}
-                >
-                  🎮 Play Reward Game
-                </button>
+                {unlockGame && (
+                  <button
+                    onClick={() => {
+                      window.open(pokiGamesUrl, '_blank');
+                    }}
+                    className="btn-primary"
+                    style={{ minWidth: '200px', padding: '14px 24px', fontSize: '16px', fontWeight: '600' }}
+                  >
+                    🎮 Play Reward Game
+                  </button>
+                )}
                 <button
                   onClick={async () => {
                     try {
@@ -636,17 +670,19 @@ export default function ClassesGames() {
                 You scored <strong style={{ fontSize: '22px' }}>{levelScore}%</strong>
               </p>
               <p style={{ fontSize: '16px', marginBottom: '32px', opacity: 0.9 }}>
-                You need 85% to pass. Don't give up! Try again to improve your score. 💪
+                You need 50% to progress to the next level. Don't give up! Try again to improve your score. 💪
               </p>
               <button
                 onClick={() => {
-                  // Take them back to retry the level
+                  // Restart from session 1 of this level
                   setSessionIndex(0);
                   setShowQuestions(false);
                   setSessionScores([]);
                   setIsLevelComplete(false);
                   setIsComplete(false);
                   setLevelScore(0);
+                  setSessionUnlockGame(false);
+                  setSessionCanProgress(false);
                   resetSessionState();
                 }}
                 className="btn-primary"
@@ -668,11 +704,25 @@ export default function ClassesGames() {
         <div className="result-card">
           <Trophy size={48} />
           <h2>Session Complete! 🎉</h2>
+          {sessionUnlockGame && (
+            <div style={{ marginTop: '16px', marginBottom: '16px' }}>
+              <button
+                onClick={() => {
+                  window.open('https://poki.com', '_blank');
+                }}
+                className="btn-primary"
+                style={{ minWidth: '200px', padding: '14px 24px', fontSize: '16px', fontWeight: '600' }}
+              >
+                🎮 Play Reward Game
+              </button>
+            </div>
+          )}
           <p>Moving to next session...</p>
         </div>
       </div>
     );
   }
+
 
   // -------------------- MAIN UI --------------------
   const videoUrl = session?.video_link;
@@ -867,4 +917,3 @@ export default function ClassesGames() {
     </div>
   );
 }
-

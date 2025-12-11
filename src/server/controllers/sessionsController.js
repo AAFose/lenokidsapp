@@ -78,12 +78,24 @@ async function transformVideoLink(videoLink) {
 // Get all sessions for a level
 exports.getSessionsByLevel = async (req, res) => {
   const { levelId } = req.params;
-
+  
   try {
+    // Convert levelId to integer (database stores levelid as INTEGER)
+    const levelIdInt = parseInt(levelId, 10);
+    
+    if (isNaN(levelIdInt)) {
+      console.warn(`⚠️  Invalid levelId format: "${levelId}". Expected integer.`);
+      return res.status(400).json({ error: `Invalid level ID format: "${levelId}". Expected integer.` });
+    }
+    
+    console.log(`🔍 Fetching sessions for level ID: ${levelIdInt} (parsed from "${levelId}")`);
+    
     const result = await pool.query(
       'SELECT * FROM sessions WHERE levelid = $1 ORDER BY session_order ASC',
-      [levelId]
+      [levelIdInt]
     );
+    
+    console.log(`✅ Found ${result.rows.length} session(s) for level ${levelIdInt}`);
     
     const transformedSessions = await Promise.all(result.rows.map(async (session) => {
       const transformedVideoLink = await transformVideoLink(session.video_link);

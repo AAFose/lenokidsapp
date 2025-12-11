@@ -3,7 +3,11 @@ const express = require('express');
 const path = require('path');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const fs = require('fs');
 require('dotenv').config();
+
+// Import logger
+const logger = require('./src/server/utils/logger');
 
 // Import configurations and services
 // Cosmos DB - DISABLED (using PostgreSQL instead)
@@ -34,8 +38,18 @@ app.use(corsMiddleware);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Logging
-app.use(morgan('combined'));
+// Logging - Create access log stream
+const accessLogStream = fs.createWriteStream(
+  path.join(__dirname, 'logs', `access-${new Date().toISOString().split('T')[0]}.log`),
+  { flags: 'a' }
+);
+
+// HTTP request logging to file and console
+app.use(morgan('combined', {
+  stream: accessLogStream,
+  skip: (req, res) => res.statusCode < 400 // Only log errors to file in production
+}));
+app.use(morgan('dev')); // Console logging for development
 
 // Health check
 app.get('/api/health', async (req, res) => {
@@ -68,12 +82,11 @@ app.use('/webhook/whatsapp', whatsappRouter);
 
 // Serve static files from React app build directory (only if it exists)
 const clientBuildPath = path.join(__dirname, 'src/client/build');
-const fs = require('fs');
 const buildExists = fs.existsSync(clientBuildPath) && fs.existsSync(path.join(clientBuildPath, 'index.html'));
 
 // Only serve static files if build directory exists (production mode)
 if (buildExists) {
-  console.log('📦 Serving React app from build directory');
+  logger.info('📦 Serving React app from build directory');
   
   // Serve static files with proper MIME types
   app.use(express.static(clientBuildPath, {
@@ -106,15 +119,15 @@ if (buildExists) {
     // Serve index.html for all other routes (SPA)
     res.sendFile(path.join(clientBuildPath, 'index.html'), (err) => {
       if (err) {
-        console.error('Error serving index.html:', err);
+        logger.error('Error serving index.html', err);
         next(err);
       }
     });
   });
 } else {
   // Development mode - React dev server handles frontend
-  console.log('⚛️  Development mode: React dev server should handle frontend');
-  console.log('💡 Run "npm run dev" to start both server and client');
+  logger.info('⚛️  Development mode: React dev server should handle frontend');
+  logger.info('💡 Run "npm run dev" to start both server and client');
   
   // In development, only serve API routes
   app.get('*', (req, res) => {
@@ -184,34 +197,36 @@ app.use(errorHandler);
 async function startServer() {
   try {
     // Initialize PostgreSQL Database (optional - won't fail if not connected)
-    console.log('🔌 Connecting to PostgreSQL...');
+    logger.info('🔌 Connecting to PostgreSQL...');
     const dbConnected = await initializeDatabase();
     if (dbConnected) {
-      console.log('✅ Connected to PostgreSQL');
+      logger.info('✅ Connected to PostgreSQL');
     } else {
-      console.log('⚠️  PostgreSQL not connected - server starting anyway for frontend testing');
+      logger.warn('⚠️  PostgreSQL not connected - server starting anyway for frontend testing');
     }
     
     // Cosmos DB - DISABLED
-    // console.log('🔌 Connecting to Cosmos DB...');
+    // logger.info('🔌 Connecting to Cosmos DB...');
     // await initializeContainers();
-    // console.log('✅ Connected to Cosmos DB');
+    // logger.info('✅ Connected to Cosmos DB');
 
     // Initialize WhatsApp Cloud API
-    console.log('📱 Initializing WhatsApp Cloud API...');
+    logger.info('📱 Initializing WhatsApp Cloud API...');
     await initializeWhatsApp();
-    console.log('✅ WhatsApp Cloud API ready');
+    logger.info('✅ WhatsApp Cloud API ready');
 
     // Start server
     app.listen(PORT, () => {
-      console.log(`🚀 LenoKids Unified Server running on port ${PORT}`);
-      console.log(`📱 API available at http://localhost:${PORT}/api`);
-      console.log(`🌐 Web app available at http://localhost:${PORT}`);
-      console.log(`📲 WhatsApp webhook at http://localhost:${PORT}/webhook/whatsapp`);
-      console.log(`🔧 Environment: ${process.env.NODE_ENV || 'development'}`);
+      const startMessage = `🚀 LenoKids Unified Server running on port ${PORT}`;
+      logger.info(startMessage);
+      logger.info(`📱 API available at http://localhost:${PORT}/api`);
+      logger.info(`🌐 Web app available at http://localhost:${PORT}`);
+      logger.info(`📲 WhatsApp webhook at http://localhost:${PORT}/webhook/whatsapp`);
+      logger.info(`🔧 Environment: ${process.env.NODE_ENV || 'development'}`);
+      logger.info(`📝 Logs are being written to: ${path.join(__dirname, 'logs')}`);
     });
   } catch (error) {
-    console.error('❌ Failed to start server:', error.message);
+    logger.error('❌ Failed to start server', error);
     process.exit(1);
   }
 }
@@ -220,7 +235,18 @@ startServer();
 
 // Graceful shutdown
 process.on('SIGINT', async () => {
-  console.log('\n🛑 Shutting down...');
+  logger.info('\n🛑 Shutting down...');
   process.exit(0);
+});
+
+// Log uncaught exceptions
+process.on('uncaughtException', (error) => {
+  logger.error('Uncaught Exception', error);
+  process.exit(1);
+});
+
+// Log unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  logger.error('Unhandled Rejection', { reason, promise });
 });
 

@@ -1,4 +1,4 @@
 [config]
 SCM_DO_BUILD_DURING_DEPLOYMENT=true
-POST_BUILD_COMMAND=cd src/client && npm install && npm run build
+POST_BUILD_COMMAND=npm install && cd src/client && npm install && npm run build
 
