@@ -18,6 +18,9 @@ import ParentOverview from './pages/admin/ParentOverview';
 import ChildProgress from './pages/admin/ChildProgress';
 import Settings from './pages/admin/Settings';
 import AdminSubscription from './pages/admin/Subscription';
+import HandwritingAdmin from './pages/admin/HandwritingAdmin';
+import HandwritingDashboard from './pages/HandwritingDashboard';
+import HandwritingSession from './pages/HandwritingSession';
 
 export function App() {
   return (
@@ -27,6 +30,8 @@ export function App() {
         <Route path="/access" element={<AccessSelection />} />
         <Route path="/child-dashboard" element={<ChildDashboard />} />
         <Route path="/handwriting" element={<Handwriting />} />
+        <Route path="/handwriting-dashboard" element={<HandwritingDashboard />} />
+        <Route path="/handwriting/:levelId/:sessionId" element={<HandwritingSession />} />
         <Route path="/spelling-define" element={<Spelling />} />
         <Route path="/lesson/storytelling" element={<Storytelling />} />
         <Route path="/lesson/speaking" element={<Speaking />} />
@@ -41,6 +46,7 @@ export function App() {
         <Route path="/admin/parents" element={<ParentOverview />} />
         <Route path="/admin/children" element={<ChildProgress />} />
         <Route path="/admin/settings" element={<Settings />} />
+        <Route path="/admin/handwriting" element={<HandwritingAdmin />} />
         <Route path="/admin/subscription" element={<AdminSubscription />} />
       </Routes>
     </Router>

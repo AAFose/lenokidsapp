@@ -145,6 +145,7 @@ export default function ParentOverview() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <Link to="/admin/children" className="btn-outline">View Child Progress</Link>
                 <Link to="/admin/settings" className="btn-outline">Settings</Link>
+                <Link to="/admin/handwriting" className="btn-outline">Handwriting Management</Link>
                 <Link to="/admin/subscription" className="btn-outline">Subscription Management</Link>
               </div>
             </section>

@@ -10,7 +10,7 @@ export function ChildDashboard() {
   const activities = [
     { icon: <Book />, title: 'Classes & Games', description: 'Interactive lessons and fun games', link: '/lesson/classes', gradient: 'blue' },
     { icon: <BookOpen />, title: 'Storytelling', description: 'Read and listen to stories', link: '/lesson/storytelling', gradient: 'purple' },
-    { icon: <Pencil />, title: 'Handwriting', description: 'Practice your writing skills', link: '/handwriting', gradient: 'green' },
+    { icon: <Pencil />, title: 'Handwriting', description: 'Practice your writing skills', link: '/handwriting-dashboard', gradient: 'green' },
     { icon: <Book />, title: 'Spelling', description: 'Learn to spell new words', link: '/spelling-define', gradient: 'red' },
     { icon: <Mic />, title: 'Speaking', description: 'Improve pronunciation', link: '/lesson/speaking', gradient: 'orange' },
     { icon: <Brain />, title: 'Understanding', description: 'Comprehension exercises', link: '/lesson/understanding', gradient: 'pink' },

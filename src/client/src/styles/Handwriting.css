@@ -240,6 +240,189 @@
 .hw-page .secondary-btn.full { border:2px solid rgba(139,92,246,0.12); background:transparent; color:#7c3aed; }
 .hw-page .primary-btn.full { background: linear-gradient(90deg,#7c3aed 0%, #ec4899 100%); color:white; border:none; }
 
+/* Dashboard Styles */
+.hw-page .hw-stats-section { margin-bottom: 24px; }
+.hw-page .hw-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.hw-page .hw-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: #f9fafb;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+}
+.hw-page .hw-stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  flex-shrink: 0;
+}
+.hw-page .hw-stat-content { flex: 1; }
+.hw-page .hw-stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #111827;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+.hw-page .hw-stat-label {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.hw-page .hw-level-card { margin-bottom: 24px; }
+.hw-page .hw-sessions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.hw-page .hw-session-card {
+  padding: 16px;
+  border-radius: 12px;
+  border: 2px solid #e5e7eb;
+  background: #fff;
+  text-align: center;
+  text-decoration: none;
+  color: inherit;
+  transition: all 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hw-page .hw-session-card:hover {
+  border-color: #7c3aed;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.15);
+}
+.hw-page .hw-session-card.hw-session-completed {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+.hw-page .hw-session-number {
+  font-size: 12px;
+  color: #6b7280;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.hw-page .hw-session-text {
+  font-size: 20px;
+  font-weight: 600;
+  color: #111827;
+  font-family: "Times New Roman", Georgia, serif;
+}
+.hw-page .hw-session-score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #22c55e;
+  font-weight: 600;
+  font-size: 14px;
+}
+.hw-page .hw-session-start {
+  color: #7c3aed;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.hw-page .hw-next-session-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  margin-bottom: 24px;
+}
+.hw-page .hw-next-session-card .card-title { color: white; }
+.hw-page .hw-next-session-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.hw-page .hw-next-session-text { flex: 1; }
+.hw-page .hw-next-label {
+  font-size: 14px;
+  opacity: 0.9;
+  margin-bottom: 8px;
+}
+.hw-page .hw-next-text {
+  font-size: 32px;
+  font-weight: 700;
+  font-family: "Times New Roman", Georgia, serif;
+}
+
+.hw-page .hw-levels-overview { margin-bottom: 24px; }
+.hw-page .hw-levels-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.hw-page .hw-level-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  border-radius: 12px;
+  border: 2px solid #e5e7eb;
+  background: #fff;
+  transition: all 0.2s ease;
+}
+.hw-page .hw-level-item.hw-level-current {
+  border-color: #7c3aed;
+  background: #f5f3ff;
+}
+.hw-page .hw-level-item.hw-level-complete {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+.hw-page .hw-level-info { flex: 1; }
+.hw-page .hw-level-name {
+  font-size: 18px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 4px;
+}
+.hw-page .hw-level-desc {
+  font-size: 14px;
+  color: #6b7280;
+}
+.hw-page .hw-level-status { flex-shrink: 0; }
+.hw-page .hw-level-badge {
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: #7c3aed;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hw-page .hw-header-content {
+  max-width: 1024px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.hw-page .hw-star-icon {
+  width: 16px;
+  height: 16px;
+  color: #f59e0b;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 /* Tabs */
 .hw-page .hw-tabs {
   display: flex;
