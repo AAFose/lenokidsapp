@@ -1,5 +1,5 @@
-// controllers/questionController.js - Updated for PostgreSQL
-const { pool } = require('../config/database');
+// controllers/questionController.js - Updated for Cosmos DB
+const cosmosService = require('../services/cosmosService');
 
 // Create Question
 exports.createQuestion = async (req, res) => {
@@ -14,7 +14,7 @@ exports.createQuestion = async (req, res) => {
       return res.status(400).json({ 
         error: "Missing required fields",
         required: {
-          sessionId: "number (session ID)",
+          sessionId: "string (session ID)",
           questionText: "string (the question)",
           options: "array (e.g., [\"A\", \"B\", \"C\", \"D\"])",
           correctIndex: "number (0-based index of correct answer)"
@@ -22,38 +22,18 @@ exports.createQuestion = async (req, res) => {
       });
     }
 
-    // Generate questionid as integer - NOT NULL
-    // PostgreSQL INTEGER max value is 2,147,483,647 (32-bit signed)
-    // Use modulo to keep timestamp within INTEGER range, plus random for uniqueness
+    // Generate questionid
     const timestamp = Date.now();
-    const random = Math.floor(Math.random() * 100000); // 0-99999
-    // Take last 9 digits of timestamp (fits in INTEGER) and add random
-    const questionid = (timestamp % 1000000000) + random;
+    const random = Math.floor(Math.random() * 100000);
+    const questionid = String((timestamp % 1000000000) + random);
     
-    // Convert sessionid to integer
-    let sessionidValue;
-    if (typeof sessionId === 'string') {
-      if (sessionId.startsWith('session_')) {
-        // Extract number from "session_1234567890" format
-        const numPart = sessionId.replace('session_', '');
-        sessionidValue = parseInt(numPart);
-      } else {
-        // Try to parse as integer
-        sessionidValue = parseInt(sessionId);
-      }
-    } else {
-      // Already a number
-      sessionidValue = parseInt(sessionId);
-    }
+    // Convert sessionid to string
+    const sessionidValue = String(sessionId);
     
-    if (!sessionidValue || isNaN(sessionidValue)) {
-      return res.status(400).json({ error: `Invalid session ID format: "${sessionId}". Expected integer or session_* format.` });
-    }
-    
-    // Ensure correctIndex is an integer
-    const correctIndexValue = parseInt(correctIndex);
+    // Ensure correctIndex is a number
+    const correctIndexValue = Number(correctIndex);
     if (isNaN(correctIndexValue)) {
-      return res.status(400).json({ error: `Invalid correctIndex: "${correctIndex}". Expected integer.` });
+      return res.status(400).json({ error: `Invalid correctIndex: "${correctIndex}". Expected number.` });
     }
     
     const optionsArray = Array.isArray(options) ? options : (typeof options === 'string' ? JSON.parse(options) : options);
@@ -67,21 +47,23 @@ exports.createQuestion = async (req, res) => {
       explanation: explanations || ''
     });
     
-    const result = await pool.query(
-      `INSERT INTO questions (questionid, sessionid, questiontext, options, correctindex, explanation)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [
-        questionid, // INTEGER, NOT NULL
-        sessionidValue, // INTEGER
-        questionText, // TEXT/VARCHAR
-        JSON.stringify(optionsArray), // JSON/TEXT
-        correctIndexValue, // INTEGER
-        explanations || '' // TEXT
-      ]
-    );
+    const question = {
+      id: questionid,
+      questionid: questionid,
+      sessionid: sessionidValue,
+      questiontext: questionText,
+      questionText: questionText, // Also include camelCase for compatibility
+      options: optionsArray, // Store as array in Cosmos DB
+      correctindex: correctIndexValue,
+      correctIndex: correctIndexValue, // Also include camelCase
+      explanation: explanations || '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    res.json({ success: true, data: result.rows[0] });
+    const created = await cosmosService.createItem('questions', question);
+
+    res.json({ success: true, data: created });
   } catch (error) {
     console.error("Error creating question:", error);
     res.status(500).json({ error: "Server Error", details: error.message });
@@ -92,11 +74,22 @@ exports.createQuestion = async (req, res) => {
 exports.getQuestionsBySession = async (req, res) => {
   try {
     const sessionId = req.params.sessionId;
-    const result = await pool.query(
-      'SELECT * FROM questions WHERE sessionid = $1',
-      [sessionId]
-    );
-    const questions = result.rows;
+    const sessionIdStr = String(sessionId);
+    const sessionIdNum = isNaN(parseInt(sessionId)) ? null : parseInt(sessionId);
+    
+    // Try querying with string format first
+    let questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
+    
+    // If not found, try with numeric format
+    if (questions.length === 0 && sessionIdNum !== null) {
+      questions = await cosmosService.query('questions', {
+        query: 'SELECT * FROM c WHERE c.sessionid = @sessionId',
+        parameters: [{ name: '@sessionId', value: sessionIdNum }]
+      });
+    }
 
     const questionsWithParsedOptions = questions.map(question => {
       let parsedOptions = [];
@@ -120,18 +113,6 @@ exports.getQuestionsBySession = async (req, res) => {
     res.json({ success: true, data: questionsWithParsedOptions });
   } catch (error) {
     console.error("Error fetching questions:", error);
-    // Handle all database connection/authentication errors gracefully
-    if (error.code === 'ECONNREFUSED' || 
-        error.code === 'ENOTFOUND' || 
-        error.code === '28P01' || // Password authentication failed
-        error.code === '3D000' || // Database does not exist
-        error.code === '42P01' || // Table does not exist
-        error.message.includes('timeout') || 
-        error.message.includes('Connection terminated') ||
-        error.message.includes('password authentication failed')) {
-      console.warn('⚠️  Database not connected or table missing - returning empty array for testing');
-      return res.json({ success: true, data: [] });
-    }
     res.status(500).json({ error: "Server Error", details: error.message });
   }
 };
@@ -140,16 +121,28 @@ exports.getQuestionsBySession = async (req, res) => {
 exports.getQuestionById = async (req, res) => {
   try {
     const questionId = req.params.questionId;
-    const result = await pool.query(
-      'SELECT * FROM questions WHERE questionid = $1',
-      [questionId]
-    );
+    const questionIdStr = String(questionId);
+    const questionIdNum = isNaN(parseInt(questionId)) ? null : parseInt(questionId);
+    
+    // Try querying with string format first
+    let questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+      parameters: [{ name: '@questionId', value: questionIdStr }]
+    });
+    
+    // If not found, try with numeric format
+    if (questions.length === 0 && questionIdNum !== null) {
+      questions = await cosmosService.query('questions', {
+        query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+        parameters: [{ name: '@questionId', value: questionIdNum }]
+      });
+    }
 
-    if (result.rows.length === 0) {
+    if (questions.length === 0) {
       return res.status(404).json({ error: "Question not found" });
     }
 
-    const q = result.rows[0];
+    const q = questions[0];
     q.options = Array.isArray(q.options) 
       ? q.options 
       : (typeof q.options === 'string' ? JSON.parse(q.options) : q.options);
@@ -170,33 +163,56 @@ exports.updateQuestion = async (req, res) => {
     const correctIndex = req.body.correctIndex !== undefined ? req.body.correctIndex : req.body.correctindex;
     const explanations = req.body.explanations || req.body.explanation;
 
-    const result = await pool.query(
-      `UPDATE questions 
-       SET questiontext = COALESCE($1, questiontext),
-           options = COALESCE($2, options),
-           correctindex = COALESCE($3, correctindex),
-           explanation = COALESCE($4, explanation)
-       WHERE questionid = $5
-       RETURNING *`,
-      [
-        questionText,
-        options !== undefined ? JSON.stringify(Array.isArray(options) ? options : JSON.parse(options)) : null,
-        correctIndex,
-        explanations,
-        questionId
-      ]
-    );
+    // Get existing question to find partition key
+    const questionIdStr = String(questionId);
+    const questionIdNum = isNaN(parseInt(questionId)) ? null : parseInt(questionId);
+    
+    let questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+      parameters: [{ name: '@questionId', value: questionIdStr }]
+    });
+    
+    // If not found, try numeric format
+    if (questions.length === 0 && questionIdNum !== null) {
+      questions = await cosmosService.query('questions', {
+        query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+        parameters: [{ name: '@questionId', value: questionIdNum }]
+      });
+    }
 
-    if (result.rows.length === 0) {
+    if (questions.length === 0) {
       return res.status(404).json({ error: "Question not found" });
     }
 
-    const updated = result.rows[0];
-    updated.options = Array.isArray(updated.options) 
-      ? updated.options 
-      : (typeof updated.options === 'string' ? JSON.parse(updated.options) : updated.options);
+    const existing = questions[0];
+    const actualQuestionId = String(existing.questionid || existing.id || questionIdStr);
+    const partitionKey = String(existing.sessionid || actualQuestionId);
 
-    res.json({ success: true, data: updated });
+    // Merge updates
+    const updated = {
+      ...existing,
+      ...(questionText !== undefined && { 
+        questiontext: questionText,
+        questionText: questionText 
+      }),
+      ...(options !== undefined && { 
+        options: Array.isArray(options) ? options : JSON.parse(options)
+      }),
+      ...(correctIndex !== undefined && { 
+        correctindex: Number(correctIndex),
+        correctIndex: Number(correctIndex)
+      }),
+      ...(explanations !== undefined && { explanation: explanations }),
+      updatedAt: new Date().toISOString()
+    };
+
+    const result = await cosmosService.updateItem('questions', actualQuestionId, partitionKey, updated);
+    
+    result.options = Array.isArray(result.options) 
+      ? result.options 
+      : (typeof result.options === 'string' ? JSON.parse(result.options) : result.options);
+
+    res.json({ success: true, data: result });
   } catch (error) {
     console.error("Error updating question:", error);
     res.status(500).json({ error: "Server Error", details: error.message });
@@ -208,11 +224,32 @@ exports.deleteQuestion = async (req, res) => {
   try {
     const questionId = req.params.questionId;
 
-    const result = await pool.query('DELETE FROM questions WHERE questionid = $1 RETURNING *', [questionId]);
+    // Get question to find partition key
+    const questionIdStr = String(questionId);
+    const questionIdNum = isNaN(parseInt(questionId)) ? null : parseInt(questionId);
+    
+    let questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+      parameters: [{ name: '@questionId', value: questionIdStr }]
+    });
+    
+    // If not found, try numeric format
+    if (questions.length === 0 && questionIdNum !== null) {
+      questions = await cosmosService.query('questions', {
+        query: 'SELECT * FROM c WHERE c.questionid = @questionId OR c.id = @questionId',
+        parameters: [{ name: '@questionId', value: questionIdNum }]
+      });
+    }
 
-    if (result.rows.length === 0) {
+    if (questions.length === 0) {
       return res.status(404).json({ error: "Question not found" });
     }
+
+    const question = questions[0];
+    const actualQuestionId = String(question.questionid || question.id || questionIdStr);
+    const partitionKey = String(question.sessionid || actualQuestionId);
+
+    await cosmosService.deleteItem('questions', actualQuestionId, partitionKey);
 
     res.json({ success: true, message: "Question deleted successfully" });
   } catch (error) {
@@ -220,4 +257,3 @@ exports.deleteQuestion = async (req, res) => {
     res.status(500).json({ error: "Server Error", details: error.message });
   }
 };
-

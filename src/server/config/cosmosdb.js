@@ -1,5 +1,5 @@
-// Cosmos DB Configuration - DISABLED (switched to PostgreSQL)
-// const { CosmosClient } = require('@azure/cosmos');
+// Cosmos DB Configuration
+const { CosmosClient } = require('@azure/cosmos');
 require('dotenv').config();
 
 // Support both connection string and separate endpoint/key
@@ -38,23 +38,17 @@ if (process.env.COSMOS_DB_CONNECTION_STRING) {
   databaseId = process.env.COSMOS_DB_DATABASE_ID || 'lenokids';
 }
 
-// Cosmos DB initialization - DISABLED
-// if (!endpoint || !key) {
-//   throw new Error('Cosmos DB endpoint and key must be set in environment variables (either COSMOS_DB_CONNECTION_STRING or COSMOS_DB_ENDPOINT + COSMOS_DB_KEY)');
-// }
+// Cosmos DB initialization
+if (!endpoint || !key) {
+  throw new Error('Cosmos DB endpoint and key must be set in environment variables (either COSMOS_DB_CONNECTION_STRING or COSMOS_DB_ENDPOINT + COSMOS_DB_KEY)');
+}
 
-// const client = new CosmosClient({ endpoint, key });
-const client = null;
+const client = new CosmosClient({ endpoint, key });
 
-// Database and container references - DISABLED
-// const database = client.database(databaseId);
-const database = null;
+// Database and container references
+const database = client.database(databaseId);
 
-// Container references (will be created if they don't exist) - DISABLED
-// All containers disabled since we're using PostgreSQL
-// Cannot create containers from null database, so return empty object
-const containers = {};
-/* DISABLED - Cosmos DB containers:
+// Container references (will be created if they don't exist)
 const containers = {
   levels: database.container('levels'),
   sessions: database.container('sessions'),
@@ -77,15 +71,14 @@ const containers = {
   userSubscriptions: database.container('userSubscriptions'),
   media: database.container('media'),
   storyFeedback: database.container('storyFeedback'),
+  // Handwriting containers (new structure)
+  handwritingLevels: database.container('handwritingLevels'),
+  handwritingSessions: database.container('handwritingSessions'),
+  handwritingScores: database.container('handwritingScores'),
 };
-*/
 
-// Initialize containers (create if they don't exist) - DISABLED
+// Initialize containers (create if they don't exist)
 async function initializeContainers() {
-  // Cosmos DB initialization disabled - using PostgreSQL instead
-  console.log('⚠️  Cosmos DB initialization skipped (using PostgreSQL)');
-  return Promise.resolve();
-  /* DISABLED CODE:
   try {
     // Check if database exists, create if not
     const { database: db } = await client.databases.createIfNotExists({
@@ -115,6 +108,10 @@ async function initializeContainers() {
       { id: 'userSubscriptions', partitionKey: '/phonenumber' },
       { id: 'media', partitionKey: '/id' },
       { id: 'storyFeedback', partitionKey: '/id' },
+      // Handwriting containers (new structure)
+      { id: 'handwritingLevels', partitionKey: '/level_id' },
+      { id: 'handwritingSessions', partitionKey: '/level_id' },
+      { id: 'handwritingScores', partitionKey: '/child_id' },
     ];
 
     for (const def of containerDefinitions) {
@@ -129,7 +126,6 @@ async function initializeContainers() {
     console.error('❌ Error initializing Cosmos DB:', error);
     throw error;
   }
-  */
 }
 
 module.exports = {

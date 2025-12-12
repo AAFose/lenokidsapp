@@ -215,7 +215,7 @@ async function importToContainer(container, documents, tableName) {
     try {
       // Use bulk operations for better performance
       const operations = batch.map(doc => ({
-        operationType: 'Create',
+        operationType: 'Upsert',
         resourceBody: doc
       }));
       
@@ -235,7 +235,7 @@ async function importToContainer(container, documents, tableName) {
       console.log(`    ⚠️  Bulk import failed, trying individual inserts...`);
       for (const doc of batch) {
         try {
-          await container.items.create(doc);
+          await container.items.upsert(doc);
           imported++;
         } catch (err) {
           errors++;

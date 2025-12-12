@@ -1,15 +1,26 @@
-// controllers/handwritingController.js - Handwriting feature API endpoints
-const { pool } = require('../config/database');
+// controllers/handwritingController.js - Handwriting feature API endpoints (Cosmos DB)
+const cosmosService = require('../services/cosmosService');
 
 // Get all handwriting levels
 exports.getHandwritingLevels = async (req, res) => {
   try {
-    const result = await pool.query(
-      'SELECT * FROM handwriting_levels ORDER BY level_order ASC'
-    );
-    res.json(result.rows);
+    const levels = await cosmosService.query('handwritingLevels', {
+      query: 'SELECT * FROM c ORDER BY c.level_order ASC'
+    });
+    
+    // Log for debugging
+    console.log(`✅ Fetched ${levels.length} handwriting level(s)`);
+    if (levels.length > 0) {
+      console.log('Sample level:', { 
+        id: levels[0].id, 
+        level_id: levels[0].level_id, 
+        level_name: levels[0].level_name 
+      });
+    }
+    
+    res.json(levels);
   } catch (error) {
-    console.error('Error fetching handwriting levels:', error);
+    console.error('❌ Error fetching handwriting levels:', error);
     res.status(500).json({ error: 'Failed to fetch handwriting levels', details: error.message });
   }
 };
@@ -18,20 +29,36 @@ exports.getHandwritingLevels = async (req, res) => {
 exports.getHandwritingSessions = async (req, res) => {
   try {
     const { levelId } = req.params;
-    const levelIdInt = parseInt(levelId);
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
 
-    if (isNaN(levelIdInt)) {
-      return res.status(400).json({ error: 'Invalid level ID' });
+    // Try string format first
+    let sessions = await cosmosService.query('handwritingSessions', {
+      query: 'SELECT * FROM c WHERE c.level_id = @levelId ORDER BY c.session_order ASC',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
+
+    // If not found, try numeric format
+    if (sessions.length === 0 && levelIdNum !== null) {
+      sessions = await cosmosService.query('handwritingSessions', {
+        query: 'SELECT * FROM c WHERE c.level_id = @levelId ORDER BY c.session_order ASC',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
     }
 
-    const result = await pool.query(
-      'SELECT * FROM handwriting_sessions WHERE level_id = $1 ORDER BY session_order ASC',
-      [levelIdInt]
-    );
+    console.log(`✅ Fetched ${sessions.length} handwriting session(s) for level ${levelId}`);
+    if (sessions.length > 0) {
+      console.log('Sample session:', { 
+        id: sessions[0].id, 
+        session_id: sessions[0].session_id, 
+        level_id: sessions[0].level_id,
+        expected_text: sessions[0].expected_text 
+      });
+    }
 
-    res.json(result.rows);
+    res.json(sessions);
   } catch (error) {
-    console.error('Error fetching handwriting sessions:', error);
+    console.error('❌ Error fetching handwriting sessions:', error);
     res.status(500).json({ error: 'Failed to fetch handwriting sessions', details: error.message });
   }
 };
@@ -40,22 +67,19 @@ exports.getHandwritingSessions = async (req, res) => {
 exports.getHandwritingSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const sessionIdInt = parseInt(sessionId);
+    const sessionIdStr = String(sessionId);
 
-    if (isNaN(sessionIdInt)) {
-      return res.status(400).json({ error: 'Invalid session ID' });
-    }
+    // Need to query to find session (partition key is level_id, not session_id)
+    const sessions = await cosmosService.query('handwritingSessions', {
+      query: 'SELECT * FROM c WHERE c.session_id = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
 
-    const result = await pool.query(
-      'SELECT * FROM handwriting_sessions WHERE session_id = $1',
-      [sessionIdInt]
-    );
-
-    if (result.rows.length === 0) {
+    if (sessions.length === 0) {
       return res.status(404).json({ error: 'Session not found' });
     }
 
-    res.json(result.rows[0]);
+    res.json(sessions[0]);
   } catch (error) {
     console.error('Error fetching handwriting session:', error);
     res.status(500).json({ error: 'Failed to fetch handwriting session', details: error.message });
@@ -111,31 +135,50 @@ exports.saveHandwritingScore = async (req, res) => {
       return res.status(400).json({ error: 'Score must be between 0 and 100' });
     }
 
-    // Check if score already exists (update) or create new
-    const existing = await pool.query(
-      'SELECT id FROM handwriting_scores WHERE child_id = $1 AND level_id = $2 AND session_id = $3',
-      [childId, levelId, sessionId]
-    );
+    const childIdStr = String(childId);
+    const levelIdStr = String(levelId);
+    const sessionIdStr = String(sessionId);
+    const scoreId = `${childIdStr}_${levelIdStr}_${sessionIdStr}`;
 
-    if (existing.rows.length > 0) {
+    // Check if score already exists
+    const existing = await cosmosService.getItem('handwritingScores', scoreId, childIdStr);
+
+    if (existing) {
       // Update existing score
-      const result = await pool.query(
-        `UPDATE handwriting_scores 
-         SET score = $1, accuracy_rating = $2, feedback_data = $3, updated_at = CURRENT_TIMESTAMP
-         WHERE child_id = $4 AND level_id = $5 AND session_id = $6
-         RETURNING *`,
-        [score, accuracyRating || null, feedbackData || null, childId, levelId, sessionId]
-      );
-      res.json({ success: true, score: result.rows[0] });
+      const updated = {
+        ...existing,
+        score: Number(score),
+        accuracy_rating: accuracyRating || null,
+        accuracyRating: accuracyRating || null, // Also include camelCase
+        feedback_data: feedbackData || null,
+        feedbackData: feedbackData || null, // Also include camelCase
+        updated_at: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      const result = await cosmosService.updateItem('handwritingScores', scoreId, childIdStr, updated);
+      res.json({ success: true, score: result });
     } else {
       // Create new score
-      const result = await pool.query(
-        `INSERT INTO handwriting_scores (child_id, level_id, session_id, score, accuracy_rating, feedback_data)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING *`,
-        [childId, levelId, sessionId, score, accuracyRating || null, feedbackData || null]
-      );
-      res.json({ success: true, score: result.rows[0] });
+      const newScore = {
+        id: scoreId,
+        child_id: childIdStr,
+        childId: childIdStr, // Also include camelCase
+        level_id: levelIdStr,
+        levelId: levelIdStr, // Also include camelCase
+        session_id: sessionIdStr,
+        sessionId: sessionIdStr, // Also include camelCase
+        score: Number(score),
+        accuracy_rating: accuracyRating || null,
+        accuracyRating: accuracyRating || null,
+        feedback_data: feedbackData || null,
+        feedbackData: feedbackData || null,
+        created_at: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      const result = await cosmosService.createItem('handwritingScores', newScore);
+      res.json({ success: true, score: result });
     }
   } catch (error) {
     console.error('Error saving handwriting score:', error);
@@ -147,96 +190,70 @@ exports.saveHandwritingScore = async (req, res) => {
 exports.getHandwritingProgress = async (req, res) => {
   try {
     const { childId } = req.params;
-    const childIdInt = parseInt(childId);
-
-    if (isNaN(childIdInt)) {
-      return res.status(400).json({ error: 'Invalid child ID' });
-    }
+    const childIdStr = String(childId);
 
     // Get all scores for this child
-    const scoresResult = await pool.query(
-      `SELECT hs.*, hl.level_name, hl.level_order, hse.expected_text, hse.session_order
-       FROM handwriting_scores hs
-       JOIN handwriting_levels hl ON hs.level_id = hl.level_id
-       JOIN handwriting_sessions hse ON hs.session_id = hse.session_id
-       WHERE hs.child_id = $1
-       ORDER BY hl.level_order ASC, hse.session_order ASC`,
-      [childIdInt]
-    );
-
-    // Group scores by level
-    const progressByLevel = {};
-    scoresResult.rows.forEach(score => {
-      if (!progressByLevel[score.level_id]) {
-        progressByLevel[score.level_id] = {
-          levelId: score.level_id,
-          levelName: score.level_name,
-          levelOrder: score.level_order,
-          sessions: []
-        };
-      }
-      progressByLevel[score.level_id].sessions.push({
-        sessionId: score.session_id,
-        sessionOrder: score.session_order,
-        expectedText: score.expected_text,
-        score: score.score,
-        accuracyRating: score.accuracy_rating,
-        feedbackData: score.feedback_data,
-        completedAt: score.created_at
-      });
+    const scores = await cosmosService.query('handwritingScores', {
+      query: 'SELECT * FROM c WHERE c.child_id = @childId',
+      parameters: [{ name: '@childId', value: childIdStr }]
     });
 
-    // Calculate level completion status
-    const levels = await pool.query('SELECT * FROM handwriting_levels ORDER BY level_order ASC');
-    const progress = levels.rows.map(level => {
-      const levelProgress = progressByLevel[level.level_id] || {
+    // Get all levels
+    const levels = await cosmosService.query('handwritingLevels', {
+      query: 'SELECT * FROM c ORDER BY c.level_order ASC'
+    });
+
+    // Build progress data
+    const progressData = await Promise.all(levels.map(async (level) => {
+      const levelIdStr = String(level.level_id);
+      
+      // Get sessions for this level
+      const sessions = await cosmosService.query('handwritingSessions', {
+        query: 'SELECT * FROM c WHERE c.level_id = @levelId ORDER BY c.session_order ASC',
+        parameters: [{ name: '@levelId', value: levelIdStr }]
+      });
+
+      // Get scores for this level
+      const levelScores = scores.filter(s => String(s.level_id) === levelIdStr);
+
+      // Map session scores
+      const sessionScores = sessions.map(session => {
+        const score = levelScores.find(s => String(s.session_id) === String(session.session_id));
+        return {
+          sessionId: session.session_id,
+          sessionOrder: session.session_order,
+          expectedText: session.expected_text,
+          score: score ? score.score : null,
+          accuracyRating: score ? score.accuracy_rating : null,
+          feedbackData: score ? score.feedback_data : null,
+          completedAt: score ? score.created_at : null
+        };
+      });
+
+      // Check if level is complete (all sessions have scores)
+      const isComplete = sessionScores.every(s => s.score !== null);
+      
+      // Check if level passed (all scores >= 50)
+      const allPassed = isComplete && sessionScores.every(s => s.score >= 50);
+      
+      // Calculate average score
+      const avgScore = isComplete 
+        ? Math.round(sessionScores.reduce((a, b) => a + (b.score || 0), 0) / sessionScores.length)
+        : null;
+
+      return {
         levelId: level.level_id,
         levelName: level.level_name,
         levelOrder: level.level_order,
-        sessions: []
+        totalSessions: sessions.length,
+        completedSessions: levelScores.length,
+        isComplete,
+        allPassed,
+        avgScore,
+        sessionScores
       };
+    }));
 
-      // Get all sessions for this level
-      return pool.query(
-        'SELECT * FROM handwriting_sessions WHERE level_id = $1 ORDER BY session_order ASC',
-        [level.level_id]
-      ).then(sessionsResult => {
-        const allSessions = sessionsResult.rows;
-        const completedSessions = levelProgress.sessions;
-        const sessionScores = allSessions.map(session => {
-          const completed = completedSessions.find(s => s.sessionId === session.session_id);
-          return completed ? completed.score : null;
-        });
-
-        // Check if level is complete (all 5 sessions have scores)
-        const isComplete = sessionScores.every(score => score !== null);
-        
-        // Check if level passed (all scores >= 50)
-        const allPassed = isComplete && sessionScores.every(score => score >= 50);
-        
-        // Calculate average score
-        const avgScore = isComplete 
-          ? Math.round(sessionScores.reduce((a, b) => a + b, 0) / sessionScores.length)
-          : null;
-
-        return {
-          ...levelProgress,
-          totalSessions: allSessions.length,
-          completedSessions: completedSessions.length,
-          isComplete,
-          allPassed,
-          avgScore,
-          sessionScores: sessionScores.map((score, idx) => ({
-            sessionId: allSessions[idx].session_id,
-            sessionOrder: allSessions[idx].session_order,
-            expectedText: allSessions[idx].expected_text,
-            score
-          }))
-        };
-      });
-    });
-
-    const progressData = await Promise.all(progress);
     res.json(progressData);
   } catch (error) {
     console.error('Error fetching handwriting progress:', error);
@@ -253,18 +270,24 @@ exports.createHandwritingLevel = async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields: levelName, levelOrder' });
     }
 
-    const result = await pool.query(
-      `INSERT INTO handwriting_levels (level_name, level_order, description)
-       VALUES ($1, $2, $3)
-       RETURNING *`,
-      [levelName, levelOrder, description || null]
-    );
+    const levelId = String(Date.now());
+    const level = {
+      id: levelId,
+      level_id: Number(levelId),
+      level_name: levelName,
+      levelName: levelName, // Also include camelCase
+      level_order: Number(levelOrder),
+      levelOrder: Number(levelOrder), // Also include camelCase
+      description: description || null,
+      created_at: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    res.json({ success: true, level: result.rows[0] });
+    const created = await cosmosService.createItem('handwritingLevels', level);
+    res.json({ success: true, level: created });
   } catch (error) {
-    if (error.code === '23505') { // Unique violation
-      return res.status(400).json({ error: 'Level name or order already exists' });
-    }
     console.error('Error creating handwriting level:', error);
     res.status(500).json({ error: 'Failed to create handwriting level', details: error.message });
   }
@@ -275,20 +298,31 @@ exports.updateHandwritingLevel = async (req, res) => {
   try {
     const { levelId } = req.params;
     const { levelName, levelOrder, description } = req.body;
+    const levelIdStr = String(levelId);
 
-    const result = await pool.query(
-      `UPDATE handwriting_levels 
-       SET level_name = $1, level_order = $2, description = $3, updated_at = CURRENT_TIMESTAMP
-       WHERE level_id = $4
-       RETURNING *`,
-      [levelName, levelOrder, description || null, levelId]
-    );
-
-    if (result.rows.length === 0) {
+    const existing = await cosmosService.getItem('handwritingLevels', levelIdStr, levelIdStr);
+    
+    if (!existing) {
       return res.status(404).json({ error: 'Level not found' });
     }
 
-    res.json({ success: true, level: result.rows[0] });
+    const updated = {
+      ...existing,
+      ...(levelName !== undefined && { 
+        level_name: levelName,
+        levelName: levelName 
+      }),
+      ...(levelOrder !== undefined && { 
+        level_order: Number(levelOrder),
+        levelOrder: Number(levelOrder)
+      }),
+      ...(description !== undefined && { description }),
+      updated_at: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const result = await cosmosService.updateItem('handwritingLevels', levelIdStr, levelIdStr, updated);
+    res.json({ success: true, level: result });
   } catch (error) {
     console.error('Error updating handwriting level:', error);
     res.status(500).json({ error: 'Failed to update handwriting level', details: error.message });
@@ -299,28 +333,26 @@ exports.updateHandwritingLevel = async (req, res) => {
 exports.deleteHandwritingLevel = async (req, res) => {
   try {
     const { levelId } = req.params;
+    const levelIdStr = String(levelId);
 
     // Check if level has sessions
-    const sessionsCheck = await pool.query(
-      'SELECT COUNT(*) as count FROM handwriting_sessions WHERE level_id = $1',
-      [levelId]
-    );
+    const sessions = await cosmosService.query('handwritingSessions', {
+      query: 'SELECT * FROM c WHERE c.level_id = @levelId',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
 
-    if (parseInt(sessionsCheck.rows[0].count) > 0) {
+    if (sessions.length > 0) {
       return res.status(400).json({ 
         error: 'Cannot delete level with existing sessions. Please delete sessions first.' 
       });
     }
 
-    const result = await pool.query(
-      'DELETE FROM handwriting_levels WHERE level_id = $1 RETURNING *',
-      [levelId]
-    );
-
-    if (result.rows.length === 0) {
+    const existing = await cosmosService.getItem('handwritingLevels', levelIdStr, levelIdStr);
+    if (!existing) {
       return res.status(404).json({ error: 'Level not found' });
     }
 
+    await cosmosService.deleteItem('handwritingLevels', levelIdStr, levelIdStr);
     res.json({ success: true, message: 'Level deleted successfully' });
   } catch (error) {
     console.error('Error deleting handwriting level:', error);
@@ -337,18 +369,29 @@ exports.createHandwritingSession = async (req, res) => {
       return res.status(400).json({ error: 'Missing required fields: levelId, expectedText, sessionOrder' });
     }
 
-    const result = await pool.query(
-      `INSERT INTO handwriting_sessions (level_id, expected_text, session_order, difficulty)
-       VALUES ($1, $2, $3, $4)
-       RETURNING *`,
-      [levelId, expectedText, sessionOrder, difficulty || 'medium']
-    );
+    const sessionId = String(Date.now());
+    const levelIdStr = String(levelId);
+    
+    const session = {
+      id: sessionId,
+      session_id: Number(sessionId),
+      sessionId: Number(sessionId), // Also include camelCase
+      level_id: Number(levelId),
+      levelId: Number(levelId), // Also include camelCase
+      expected_text: expectedText,
+      expectedText: expectedText, // Also include camelCase
+      session_order: Number(sessionOrder),
+      sessionOrder: Number(sessionOrder), // Also include camelCase
+      difficulty: difficulty || 'medium',
+      created_at: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    res.json({ success: true, session: result.rows[0] });
+    const created = await cosmosService.createItem('handwritingSessions', session);
+    res.json({ success: true, session: created });
   } catch (error) {
-    if (error.code === '23505') { // Unique violation
-      return res.status(400).json({ error: 'Session order already exists for this level' });
-    }
     console.error('Error creating handwriting session:', error);
     res.status(500).json({ error: 'Failed to create handwriting session', details: error.message });
   }
@@ -359,20 +402,42 @@ exports.updateHandwritingSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
     const { levelId, expectedText, sessionOrder, difficulty } = req.body;
+    const sessionIdStr = String(sessionId);
 
-    const result = await pool.query(
-      `UPDATE handwriting_sessions 
-       SET level_id = $1, expected_text = $2, session_order = $3, difficulty = $4, updated_at = CURRENT_TIMESTAMP
-       WHERE session_id = $5
-       RETURNING *`,
-      [levelId, expectedText, sessionOrder, difficulty || 'medium', sessionId]
-    );
+    // Get existing session to find partition key
+    const sessions = await cosmosService.query('handwritingSessions', {
+      query: 'SELECT * FROM c WHERE c.session_id = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
 
-    if (result.rows.length === 0) {
+    if (sessions.length === 0) {
       return res.status(404).json({ error: 'Session not found' });
     }
 
-    res.json({ success: true, session: result.rows[0] });
+    const existing = sessions[0];
+    const partitionKey = String(existing.level_id || levelId);
+
+    const updated = {
+      ...existing,
+      ...(levelId !== undefined && { 
+        level_id: Number(levelId),
+        levelId: Number(levelId)
+      }),
+      ...(expectedText !== undefined && { 
+        expected_text: expectedText,
+        expectedText: expectedText
+      }),
+      ...(sessionOrder !== undefined && { 
+        session_order: Number(sessionOrder),
+        sessionOrder: Number(sessionOrder)
+      }),
+      ...(difficulty !== undefined && { difficulty: difficulty || 'medium' }),
+      updated_at: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const result = await cosmosService.updateItem('handwritingSessions', sessionIdStr, partitionKey, updated);
+    res.json({ success: true, session: result });
   } catch (error) {
     console.error('Error updating handwriting session:', error);
     res.status(500).json({ error: 'Failed to update handwriting session', details: error.message });
@@ -383,20 +448,25 @@ exports.updateHandwritingSession = async (req, res) => {
 exports.deleteHandwritingSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
+    const sessionIdStr = String(sessionId);
 
-    const result = await pool.query(
-      'DELETE FROM handwriting_sessions WHERE session_id = $1 RETURNING *',
-      [sessionId]
-    );
+    // Get session to find partition key
+    const sessions = await cosmosService.query('handwritingSessions', {
+      query: 'SELECT * FROM c WHERE c.session_id = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
 
-    if (result.rows.length === 0) {
+    if (sessions.length === 0) {
       return res.status(404).json({ error: 'Session not found' });
     }
 
+    const session = sessions[0];
+    const partitionKey = String(session.level_id);
+
+    await cosmosService.deleteItem('handwritingSessions', sessionIdStr, partitionKey);
     res.json({ success: true, message: 'Session deleted successfully' });
   } catch (error) {
     console.error('Error deleting handwriting session:', error);
     res.status(500).json({ error: 'Failed to delete handwriting session', details: error.message });
   }
 };
-

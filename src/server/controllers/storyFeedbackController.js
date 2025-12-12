@@ -1,14 +1,14 @@
-// controllers/storyFeedbackController.js - Updated for PostgreSQL
-const { pool } = require('../config/database');
+// controllers/storyFeedbackController.js - Updated for Cosmos DB
+const cosmosService = require('../services/cosmosService');
 
 exports.saveStoryFeedback = async (req, res) => {
   let { rating, comment, childid, levelid, sessionid } = req.body;
 
   rating = Number(rating);
   comment = String(comment || '').trim();
-  childid = childid ? Number(childid) : null;
-  levelid = levelid ? Number(levelid) : null;
-  sessionid = sessionid ? Number(sessionid) : null;
+  childid = childid ? String(childid) : null;
+  levelid = levelid ? String(levelid) : null;
+  sessionid = sessionid ? String(sessionid) : null;
 
   if (isNaN(rating) || rating < 1 || rating > 5) {
     return res.status(400).json({ 
@@ -18,29 +18,25 @@ exports.saveStoryFeedback = async (req, res) => {
   }
 
   try {
-    // Check if story_feedback table exists, create if not
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS story_feedback (
-        id SERIAL PRIMARY KEY,
-        childid INTEGER,
-        levelid INTEGER,
-        sessionid INTEGER,
-        rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
-        comment TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
+    const feedbackId = `${childid || 'anonymous'}_${levelid || 'none'}_${sessionid || 'none'}_${Date.now()}`;
+    
+    const feedback = {
+      id: feedbackId,
+      childid: childid,
+      childId: childid, // Also include camelCase
+      levelid: levelid,
+      levelId: levelid, // Also include camelCase
+      sessionid: sessionid,
+      sessionId: sessionid, // Also include camelCase
+      rating: rating,
+      comment: comment || null,
+      created_at: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    // Insert feedback
-    const result = await pool.query(
-      `INSERT INTO story_feedback (childid, levelid, sessionid, rating, comment, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       RETURNING *`,
-      [childid, levelid, sessionid, rating, comment]
-    );
-
-    const created = result.rows[0];
+    const created = await cosmosService.createItem('storyFeedback', feedback);
     
     return res.json({
       success: true,
@@ -60,21 +56,24 @@ exports.getStoryFeedback = async (req, res) => {
   try {
     const { childId } = req.params;
     
-    let query = 'SELECT * FROM story_feedback';
-    let params = [];
+    let query = 'SELECT * FROM c';
+    let parameters = [];
     
     if (childId) {
-      query += ' WHERE childid = $1';
-      params.push(Number(childId));
+      query += ' WHERE c.childid = @childId';
+      parameters.push({ name: '@childId', value: String(childId) });
     }
     
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY c.created_at DESC';
     
-    const result = await pool.query(query, params);
+    const feedback = await cosmosService.query('storyFeedback', {
+      query: query,
+      parameters: parameters
+    });
     
     res.json({
       success: true,
-      data: result.rows
+      data: feedback
     });
   } catch (error) {
     console.error('Error fetching story feedback:', error);
@@ -84,4 +83,3 @@ exports.getStoryFeedback = async (req, res) => {
     });
   }
 };
-

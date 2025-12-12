@@ -1,5 +1,5 @@
-// controllers/sessionsController.js - Updated for PostgreSQL
-const { pool } = require('../config/database');
+// controllers/sessionsController.js - Updated for Cosmos DB
+const cosmosService = require('../services/cosmosService');
 const { getAzureBlobUrl, isAzureBlobUrl, getAzureBlobUrlWithSAS, getBlobNameFromUrl } = require('../config/azure');
 
 // Helper function to transform video_link URLs
@@ -80,24 +80,29 @@ exports.getSessionsByLevel = async (req, res) => {
   const { levelId } = req.params;
   
   try {
-    // Convert levelId to integer (database stores levelid as INTEGER)
-    const levelIdInt = parseInt(levelId, 10);
+    console.log(`🔍 Fetching sessions for level ID: ${levelId}`);
     
-    if (isNaN(levelIdInt)) {
-      console.warn(`⚠️  Invalid levelId format: "${levelId}". Expected integer.`);
-      return res.status(400).json({ error: `Invalid level ID format: "${levelId}". Expected integer.` });
+    // Convert to string and number formats
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
+    
+    // Try querying with string format first
+    let sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId ORDER BY c.session_order ASC',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
+    
+    // If not found, try with numeric format
+    if (sessions.length === 0 && levelIdNum !== null) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId ORDER BY c.session_order ASC',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
     }
     
-    console.log(`🔍 Fetching sessions for level ID: ${levelIdInt} (parsed from "${levelId}")`);
+    console.log(`✅ Found ${sessions.length} session(s) for level ${levelId}`);
     
-    const result = await pool.query(
-      'SELECT * FROM sessions WHERE levelid = $1 ORDER BY session_order ASC',
-      [levelIdInt]
-    );
-    
-    console.log(`✅ Found ${result.rows.length} session(s) for level ${levelIdInt}`);
-    
-    const transformedSessions = await Promise.all(result.rows.map(async (session) => {
+    const transformedSessions = await Promise.all(sessions.map(async (session) => {
       const transformedVideoLink = await transformVideoLink(session.video_link);
       return {
         ...session,
@@ -108,18 +113,6 @@ exports.getSessionsByLevel = async (req, res) => {
     res.json(transformedSessions);
   } catch (err) {
     console.error('Error fetching sessions:', err);
-    // Handle all database connection/authentication errors gracefully
-    if (err.code === 'ECONNREFUSED' || 
-        err.code === 'ENOTFOUND' || 
-        err.code === '28P01' || // Password authentication failed
-        err.code === '3D000' || // Database does not exist
-        err.code === '42P01' || // Table does not exist
-        err.message.includes('timeout') || 
-        err.message.includes('Connection terminated') ||
-        err.message.includes('password authentication failed')) {
-      console.warn('⚠️  Database not connected or table missing - returning empty array for testing');
-      return res.json([]);
-    }
     res.status(500).json({ error: 'Failed to fetch sessions', details: err.message });
   }
 };
@@ -129,27 +122,57 @@ exports.getSessionById = async (req, res) => {
   const { levelId, sessionId } = req.params;
 
   try {
-    const sessionResult = await pool.query(
-      'SELECT * FROM sessions WHERE sessionid = $1 AND levelid = $2',
-      [sessionId, levelId]
-    );
+    // Convert to strings for consistency
+    const sessionIdStr = String(sessionId);
+    const levelIdStr = String(levelId);
+    const sessionIdNum = isNaN(parseInt(sessionId)) ? null : parseInt(sessionId);
+    const levelIdNumValue = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
     
-    if (sessionResult.rows.length === 0) {
+    // Try querying with string format first
+    let sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId AND c.levelid = @levelId',
+      parameters: [
+        { name: '@sessionId', value: sessionIdStr },
+        { name: '@levelId', value: levelIdStr }
+      ]
+    });
+    
+    // If not found, try with numeric formats
+    if (sessions.length === 0 && sessionIdNum !== null && levelIdNumValue !== null) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.sessionid = @sessionId AND c.levelid = @levelId',
+        parameters: [
+          { name: '@sessionId', value: sessionIdNum },
+          { name: '@levelId', value: levelIdNumValue }
+        ]
+      });
+    }
+    
+    // If still not found, try by id field
+    if (sessions.length === 0) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.id = @sessionId',
+        parameters: [{ name: '@sessionId', value: sessionIdStr }]
+      });
+    }
+    
+    if (sessions.length === 0) {
       return res.status(404).json({ error: 'Session not found' });
     }
 
-    const session = sessionResult.rows[0];
+    const session = sessions[0];
     session.video_link = await transformVideoLink(session.video_link);
     
-    // Get questions for this session
-    const questionsResult = await pool.query(
-      'SELECT * FROM questions WHERE sessionid = $1 ORDER BY question_order ASC',
-      [sessionId]
-    );
+    // Get questions for this session - use actual sessionid from found session
+    const actualSessionId = String(session.sessionid || session.id || sessionIdStr);
+    const questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId ORDER BY c.question_order ASC',
+      parameters: [{ name: '@sessionId', value: actualSessionId }]
+    });
 
     res.json({
       ...session,
-      questions: questionsResult.rows
+      questions: questions
     });
   } catch (err) {
     console.error('Error fetching session:', err);
@@ -183,53 +206,23 @@ exports.createSession = async (req, res) => {
       return res.status(400).json({ error: 'Video link is required' });
     }
 
-    // Generate sessionid as integer - NOT NULL
-    // PostgreSQL INTEGER max value is 2,147,483,647 (32-bit signed)
-    // Use modulo to keep timestamp within INTEGER range, plus random for uniqueness
+    // Generate sessionid
     const timestamp = Date.now();
-    const random = Math.floor(Math.random() * 100000); // 0-99999
-    // Take last 9 digits of timestamp (fits in INTEGER) and add random
-    // This ensures uniqueness while staying within INTEGER range
-    const sessionid = (timestamp % 1000000000) + random;
+    const random = Math.floor(Math.random() * 100000);
+    const sessionid = String((timestamp % 1000000000) + random);
     
-    // Convert levelid - handle both string and integer formats (NULLABLE)
-    let levelidValue = null;
-    if (levelid) {
-      if (typeof levelid === 'string') {
-        if (levelid.startsWith('level_')) {
-          // Extract number from "level_1234567890" format
-          const numPart = levelid.replace('level_', '');
-          levelidValue = parseInt(numPart);
-        } else {
-          // Try to parse as integer
-          levelidValue = parseInt(levelid);
-        }
-      } else {
-        // Already a number
-        levelidValue = parseInt(levelid);
-      }
-      
-      if (isNaN(levelidValue)) {
-        console.error('Invalid levelid:', levelid, 'Parsed as:', levelidValue);
-        return res.status(400).json({ error: `Invalid level ID format: "${levelid}". Expected integer or level_* format.` });
-      }
-    }
+    // Convert levelid to string (Cosmos DB uses string IDs)
+    const levelidValue = String(levelid);
     
-    // Convert videoid to integer or null (NULLABLE)
-    let videoidValue = null;
-    if (videoid) {
-      videoidValue = parseInt(videoid);
-      if (isNaN(videoidValue)) {
-        videoidValue = null; // If can't parse, set to null
-      }
-    }
+    // Convert videoid to string or null
+    const videoidValue = videoid ? String(videoid) : null;
     
-    // Convert session_order to integer (NULLABLE, default 0)
+    // Convert session_order to number or null
     const sessionOrderValue = session_order !== undefined && session_order !== null 
-      ? parseInt(session_order) 
+      ? Number(session_order) 
       : null;
     
-    // Validate difficulty (USER-DEFINED enum, NULLABLE)
+    // Validate difficulty
     const difficultyValue = difficulty || null;
     
     console.log('Converted values:', {
@@ -242,22 +235,22 @@ exports.createSession = async (req, res) => {
       difficulty: difficultyValue
     });
     
-    const result = await pool.query(
-      `INSERT INTO sessions (sessionid, levelid, videoid, name, session_order, video_link, difficulty)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING *`,
-      [
-        sessionid, // INTEGER, NOT NULL
-        levelidValue, // INTEGER, NULLABLE
-        videoidValue, // INTEGER, NULLABLE
-        trimmedName, // VARCHAR(50), NULLABLE
-        sessionOrderValue, // INTEGER, NULLABLE
-        video_link.trim(), // TEXT, NOT NULL
-        difficultyValue // USER-DEFINED enum, NULLABLE
-      ]
-    );
+    const session = {
+      id: sessionid,
+      sessionid: sessionid,
+      levelid: levelidValue,
+      videoid: videoidValue,
+      name: trimmedName,
+      session_order: sessionOrderValue,
+      video_link: video_link.trim(),
+      difficulty: difficultyValue,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    res.status(201).json({ success: true, data: result.rows[0] });
+    const created = await cosmosService.createItem('sessions', session);
+
+    res.status(201).json({ success: true, data: created });
   } catch (error) {
     console.error('Error creating session:', error);
     res.status(500).json({ error: 'Failed to create session', details: error.message });
@@ -270,24 +263,46 @@ exports.updateSession = async (req, res) => {
     const { sessionId } = req.params;
     const { name, session_order, difficulty, video_link, levelid, videoid } = req.body;
 
-    const result = await pool.query(
-      `UPDATE sessions 
-       SET name = COALESCE($1, name),
-           session_order = COALESCE($2, session_order),
-           difficulty = COALESCE($3, difficulty),
-           video_link = COALESCE($4, video_link),
-           videoid = COALESCE($5, videoid),
-           levelid = COALESCE($6, levelid)
-       WHERE sessionid = $7
-       RETURNING *`,
-      [name, session_order, difficulty, video_link, videoid, levelid, sessionId]
-    );
+    // Get existing session (need levelid for partition key)
+    const sessionIdStr = String(sessionId);
+    const sessionIdNum = isNaN(parseInt(sessionId)) ? null : parseInt(sessionId);
+    
+    let sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId OR c.id = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
+    
+    // If not found, try numeric format
+    if (sessions.length === 0 && sessionIdNum !== null) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.sessionid = @sessionId OR c.id = @sessionId',
+        parameters: [{ name: '@sessionId', value: sessionIdNum }]
+      });
+    }
 
-    if (result.rows.length === 0) {
+    if (sessions.length === 0) {
       return res.status(404).json({ error: 'Session not found' });
     }
 
-    res.json({ success: true, data: result.rows[0] });
+    const existing = sessions[0];
+    const actualSessionId = String(existing.sessionid || existing.id || sessionIdStr);
+    const partitionKey = String(existing.levelid || levelid || actualSessionId);
+
+    // Merge updates
+    const updated = {
+      ...existing,
+      ...(name !== undefined && { name }),
+      ...(session_order !== undefined && { session_order }),
+      ...(difficulty !== undefined && { difficulty }),
+      ...(video_link !== undefined && { video_link }),
+      ...(videoid !== undefined && { videoid }),
+      ...(levelid !== undefined && { levelid }),
+      updatedAt: new Date().toISOString()
+    };
+
+    const result = await cosmosService.updateItem('sessions', actualSessionId, partitionKey, updated);
+
+    res.json({ success: true, data: result });
   } catch (error) {
     console.error('Error updating session:', error);
     res.status(500).json({ error: 'Failed to update session', details: error.message });
@@ -299,23 +314,44 @@ exports.deleteSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
 
-    // Check if session has questions
-    const questionsResult = await pool.query(
-      'SELECT COUNT(*) as count FROM questions WHERE sessionid = $1',
-      [sessionId]
-    );
+    // Get session to find partition key
+    const sessionIdStr = String(sessionId);
+    const sessionIdNum = isNaN(parseInt(sessionId)) ? null : parseInt(sessionId);
     
-    if (parseInt(questionsResult.rows[0].count) > 0) {
+    let sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId OR c.id = @sessionId',
+      parameters: [{ name: '@sessionId', value: sessionIdStr }]
+    });
+    
+    // If not found, try numeric format
+    if (sessions.length === 0 && sessionIdNum !== null) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.sessionid = @sessionId OR c.id = @sessionId',
+        parameters: [{ name: '@sessionId', value: sessionIdNum }]
+      });
+    }
+
+    if (sessions.length === 0) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const session = sessions[0];
+    const actualSessionId = String(session.sessionid || session.id || sessionIdStr);
+    const partitionKey = String(session.levelid || actualSessionId);
+
+    // Check if session has questions
+    const questions = await cosmosService.query('questions', {
+      query: 'SELECT * FROM c WHERE c.sessionid = @sessionId',
+      parameters: [{ name: '@sessionId', value: actualSessionId }]
+    });
+    
+    if (questions.length > 0) {
       return res.status(400).json({
         error: 'Cannot delete session with existing questions. Please delete questions first.'
       });
     }
 
-    const result = await pool.query('DELETE FROM sessions WHERE sessionid = $1 RETURNING *', [sessionId]);
-    
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Session not found' });
-    }
+    await cosmosService.deleteItem('sessions', actualSessionId, partitionKey);
 
     res.json({ success: true, message: 'Session deleted successfully' });
   } catch (error) {
@@ -323,4 +359,3 @@ exports.deleteSession = async (req, res) => {
     res.status(500).json({ error: 'Failed to delete session', details: error.message });
   }
 };
-

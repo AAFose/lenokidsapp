@@ -705,7 +705,7 @@ export default function Storytelling() {
     return (
       <div className="storytelling-wrapper">
         <div className="current-level-session">
-          <h4>Level: {level?.name ?? `Level ${levelId}`}</h4>
+          <h4>Level: {level?.level_order ?? level?.levelid ?? levelId}</h4>
           <h5>Story: {session?.name ?? ''}</h5>
         </div>
 

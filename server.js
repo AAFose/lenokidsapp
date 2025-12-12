@@ -10,9 +10,9 @@ require('dotenv').config();
 const logger = require('./src/server/utils/logger');
 
 // Import configurations and services
-// Cosmos DB - DISABLED (using PostgreSQL instead)
-// const { initializeContainers } = require('./src/server/config/cosmosdb');
-const { initializeDatabase } = require('./src/server/config/database');
+const { initializeContainers } = require('./src/server/config/cosmosdb');
+// PostgreSQL - Optional (for reference/backup, not actively used)
+// const { initializeDatabase } = require('./src/server/config/database');
 const { initializeWhatsApp } = require('./src/whatsapp/handlers/webhookHandler');
 const corsMiddleware = require('./src/server/middleware/cors');
 const errorHandler = require('./src/server/middleware/errorHandler');
@@ -196,19 +196,20 @@ app.use(errorHandler);
 // Initialize services and start server
 async function startServer() {
   try {
-    // Initialize PostgreSQL Database (optional - won't fail if not connected)
-    logger.info('🔌 Connecting to PostgreSQL...');
-    const dbConnected = await initializeDatabase();
-    if (dbConnected) {
-      logger.info('✅ Connected to PostgreSQL');
-    } else {
-      logger.warn('⚠️  PostgreSQL not connected - server starting anyway for frontend testing');
-    }
+    // Initialize Cosmos DB
+    logger.info('🔌 Connecting to Cosmos DB...');
+    await initializeContainers();
+    logger.info('✅ Connected to Cosmos DB');
     
-    // Cosmos DB - DISABLED
-    // logger.info('🔌 Connecting to Cosmos DB...');
-    // await initializeContainers();
-    // logger.info('✅ Connected to Cosmos DB');
+    // PostgreSQL - Optional (disabled, using Cosmos DB instead)
+    // logger.info('🔌 Connecting to PostgreSQL...');
+    // const { initializeDatabase } = require('./src/server/config/database');
+    // const dbConnected = await initializeDatabase();
+    // if (dbConnected) {
+    //   logger.info('✅ Connected to PostgreSQL');
+    // } else {
+    //   logger.warn('⚠️  PostgreSQL not connected - server starting anyway');
+    // }
 
     // Initialize WhatsApp Cloud API
     logger.info('📱 Initializing WhatsApp Cloud API...');

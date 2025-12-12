@@ -1,37 +1,62 @@
-// Cosmos DB Service Layer - DISABLED (using PostgreSQL instead)
-// const { containers } = require('../config/cosmosdb');
-const containers = {}; // Empty object since Cosmos DB is disabled
+// Cosmos DB Service Layer
+const { containers } = require('../config/cosmosdb');
 
 class CosmosService {
-  // Generic query method - DISABLED
+  // Generic query method
   async query(containerName, querySpec) {
-    // Cosmos DB is disabled - using PostgreSQL instead
-    console.warn(`⚠️  Cosmos DB query called for ${containerName} - Cosmos DB is disabled. Use PostgreSQL instead.`);
-    throw new Error('Cosmos DB is disabled. Please use PostgreSQL database service instead.');
+    const container = containers[containerName];
+    if (!container) {
+      throw new Error(`Container ${containerName} not found`);
+    }
+    const { resources } = await container.items.query(querySpec).fetchAll();
+    return resources;
   }
 
-  // Get item by ID - DISABLED
+  // Get item by ID
   async getItem(containerName, id, partitionKey) {
-    console.warn(`⚠️  Cosmos DB getItem called for ${containerName} - Cosmos DB is disabled. Use PostgreSQL instead.`);
-    throw new Error('Cosmos DB is disabled. Please use PostgreSQL database service instead.');
+    const container = containers[containerName];
+    if (!container) {
+      throw new Error(`Container ${containerName} not found`);
+    }
+    try {
+      const { resource } = await container.item(id, partitionKey).read();
+      return resource;
+    } catch (error) {
+      if (error.code === 404) {
+        return null;
+      }
+      throw error;
+    }
   }
 
-  // Create item - DISABLED
+  // Create item
   async createItem(containerName, item) {
-    console.warn(`⚠️  Cosmos DB createItem called for ${containerName} - Cosmos DB is disabled. Use PostgreSQL instead.`);
-    throw new Error('Cosmos DB is disabled. Please use PostgreSQL database service instead.');
+    const container = containers[containerName];
+    if (!container) {
+      throw new Error(`Container ${containerName} not found`);
+    }
+    const { resource } = await container.items.create(item);
+    return resource;
   }
 
-  // Update item - DISABLED
+  // Update item
   async updateItem(containerName, id, partitionKey, updates) {
-    console.warn(`⚠️  Cosmos DB updateItem called for ${containerName} - Cosmos DB is disabled. Use PostgreSQL instead.`);
-    throw new Error('Cosmos DB is disabled. Please use PostgreSQL database service instead.');
+    const container = containers[containerName];
+    if (!container) {
+      throw new Error(`Container ${containerName} not found`);
+    }
+    const { resource } = await container.item(id, partitionKey).replace(updates);
+    return resource;
   }
 
-  // Delete item - DISABLED
+  // Delete item
   async deleteItem(containerName, id, partitionKey) {
-    console.warn(`⚠️  Cosmos DB deleteItem called for ${containerName} - Cosmos DB is disabled. Use PostgreSQL instead.`);
-    throw new Error('Cosmos DB is disabled. Please use PostgreSQL database service instead.');
+    const container = containers[containerName];
+    if (!container) {
+      throw new Error(`Container ${containerName} not found`);
+    }
+    await container.item(id, partitionKey).delete();
+    return { success: true };
   }
 
   // Level-specific methods

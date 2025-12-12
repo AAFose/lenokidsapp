@@ -1,25 +1,31 @@
-// controllers/levelsController.js - Updated for PostgreSQL
-const { pool } = require('../config/database');
+// controllers/levelsController.js - Updated for Cosmos DB
+const cosmosService = require('../services/cosmosService');
 
 // Get all levels
 exports.getAllLevels = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM levels ORDER BY level_order ASC, levelid ASC');
-    res.json(result.rows);
+    // Query all levels (no ORDER BY in query to avoid potential issues)
+    const levels = await cosmosService.query('levels', {
+      query: 'SELECT * FROM c'
+    });
+    
+    // Sort in JavaScript to handle missing fields gracefully
+    const sortedLevels = levels.sort((a, b) => {
+      // Try level_order first, then levelid, then id
+      const orderA = a.level_order !== undefined && a.level_order !== null 
+        ? Number(a.level_order) 
+        : (a.levelid ? Number(a.levelid) : (a.id ? Number(a.id) : 999999));
+      const orderB = b.level_order !== undefined && b.level_order !== null 
+        ? Number(b.level_order) 
+        : (b.levelid ? Number(b.levelid) : (b.id ? Number(b.id) : 999999));
+      return orderA - orderB;
+    });
+    
+    console.log(`✅ Fetched ${sortedLevels.length} level(s)`);
+    res.json(sortedLevels);
   } catch (err) {
-    console.error('Error fetching levels:', err);
-    // Handle all database connection/authentication errors gracefully
-    if (err.code === 'ECONNREFUSED' || 
-        err.code === 'ENOTFOUND' || 
-        err.code === '28P01' || // Password authentication failed
-        err.code === '3D000' || // Database does not exist
-        err.code === '42P01' || // Table does not exist
-        err.message.includes('timeout') || 
-        err.message.includes('Connection terminated') ||
-        err.message.includes('password authentication failed')) {
-      console.warn('⚠️  Database not connected or table missing - returning empty array for testing');
-      return res.json([]);
-    }
+    console.error('❌ Error fetching levels:', err);
+    console.error('Error details:', err.message, err.stack);
     res.status(500).json({ error: 'Failed to fetch levels', details: err.message });
   }
 };
@@ -29,56 +35,76 @@ exports.getLevelById = async (req, res) => {
   const { levelId } = req.params;
   
   try {
-    // Convert levelId to integer (database stores levelid as INTEGER)
-    const levelIdInt = parseInt(levelId, 10);
+    // Convert to string for consistency
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
     
-    if (isNaN(levelIdInt)) {
-      console.warn(`⚠️  Invalid levelId format: "${levelId}". Expected integer.`);
-      return res.status(400).json({ error: `Invalid level ID format: "${levelId}". Expected integer.` });
+    // First try to get by exact ID match (using levelid as partition key)
+    let level = await cosmosService.getItem('levels', levelIdStr, levelIdStr);
+    
+    // If not found, try querying by levelid field (handles different ID formats)
+    if (!level) {
+      // Try querying with string format first
+      let levels = await cosmosService.query('levels', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId',
+        parameters: [{ name: '@levelId', value: levelIdStr }]
+      });
+      
+      // If still not found, try by id field
+      if (levels.length === 0) {
+        levels = await cosmosService.query('levels', {
+          query: 'SELECT * FROM c WHERE c.id = @levelId',
+          parameters: [{ name: '@levelId', value: levelIdStr }]
+        });
+      }
+      
+      // If still not found and we have a numeric value, try numeric format
+      if (levels.length === 0 && levelIdNum !== null) {
+        levels = await cosmosService.query('levels', {
+          query: 'SELECT * FROM c WHERE c.levelid = @levelId',
+          parameters: [{ name: '@levelId', value: levelIdNum }]
+        });
+        
+        if (levels.length === 0) {
+          levels = await cosmosService.query('levels', {
+            query: 'SELECT * FROM c WHERE c.id = @levelId',
+            parameters: [{ name: '@levelId', value: levelIdNum }]
+          });
+        }
+      }
+      
+      if (levels.length > 0) {
+        level = levels[0];
+      }
     }
     
-    console.log(`🔍 Fetching level with ID: ${levelIdInt} (parsed from "${levelId}")`);
-    
-    // Get level
-    const levelResult = await pool.query('SELECT * FROM levels WHERE levelid = $1', [levelIdInt]);
-    
-    if (levelResult.rows.length === 0) {
-      console.warn(`⚠️  Level ${levelIdInt} not found in database`);
+    if (!level) {
+      console.warn(`⚠️  Level ${levelId} not found in database`);
+      // Let's also check what levels actually exist for debugging
+      const allLevels = await cosmosService.query('levels', {
+        query: 'SELECT c.id, c.levelid, c.name FROM c'
+      });
+      console.log(`📊 Available levels in DB:`, allLevels.map(l => ({ id: l.id, levelid: l.levelid, name: l.name })));
       return res.status(404).json({ error: 'Level not found' });
     }
 
-    const level = levelResult.rows[0];
-    console.log(`✅ Found level: ${level.name} (ID: ${level.levelid})`);
+    console.log(`✅ Found level: ${level.name} (ID: ${level.levelid || level.id})`);
 
-    // Get sessions for this level
-    const sessionsResult = await pool.query(
-      'SELECT * FROM sessions WHERE levelid = $1 ORDER BY session_order ASC',
-      [levelIdInt]
-    );
+    // Get sessions for this level - use the actual levelid from the found level
+    const actualLevelId = String(level.levelid || level.id || levelIdStr);
+    const sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId ORDER BY c.session_order ASC',
+      parameters: [{ name: '@levelId', value: actualLevelId }]
+    });
 
-    console.log(`✅ Found ${sessionsResult.rows.length} session(s) for level ${levelIdInt}`);
+    console.log(`✅ Found ${sessions.length} session(s) for level ${actualLevelId}`);
 
     res.json({
       ...level,
-      sessions: sessionsResult.rows
+      sessions: sessions
     });
   } catch (err) {
     console.error('❌ Error fetching level:', err);
-    console.error('   Error code:', err.code);
-    console.error('   Error message:', err.message);
-    
-    // Handle all database connection/authentication errors gracefully
-    if (err.code === 'ECONNREFUSED' || 
-        err.code === 'ENOTFOUND' || 
-        err.code === '28P01' || // Password authentication failed
-        err.code === '3D000' || // Database does not exist
-        err.code === '42P01' || // Table does not exist
-        err.message.includes('timeout') || 
-        err.message.includes('Connection terminated') ||
-        err.message.includes('password authentication failed')) {
-      console.warn('⚠️  Database not connected or table missing - returning 404 for testing');
-      return res.status(404).json({ error: 'Level not found - database not connected', details: err.message });
-    }
     res.status(500).json({ error: 'Failed to fetch level', details: err.message });
   }
 };
@@ -87,16 +113,22 @@ exports.getLevelById = async (req, res) => {
 exports.createLevel = async (req, res) => {
   try {
     const { name, description, difficulty, level_order } = req.body;
-    const levelid = `level_${Date.now()}`;
+    const levelid = String(req.body.levelid || `level_${Date.now()}`);
     
-    const result = await pool.query(
-      `INSERT INTO levels (levelid, name, description, difficulty, level_order, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-       RETURNING *`,
-      [levelid, name, description, difficulty || 'easy', level_order || 0]
-    );
+    const level = {
+      id: levelid,
+      levelid: levelid,
+      name: name,
+      description: description || null,
+      difficulty: difficulty || 'easy',
+      level_order: level_order || 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
 
-    res.status(201).json({ success: true, data: result.rows[0] });
+    const created = await cosmosService.createItem('levels', level);
+
+    res.status(201).json({ success: true, data: created });
   } catch (error) {
     console.error('Error creating level:', error);
     res.status(500).json({ error: 'Failed to create level', details: error.message });
@@ -109,23 +141,42 @@ exports.updateLevel = async (req, res) => {
     const { levelId } = req.params;
     const { name, description, difficulty, level_order } = req.body;
 
-    const result = await pool.query(
-      `UPDATE levels 
-       SET name = COALESCE($1, name),
-           description = COALESCE($2, description),
-           difficulty = COALESCE($3, difficulty),
-           level_order = COALESCE($4, level_order),
-           updated_at = NOW()
-       WHERE levelid = $5
-       RETURNING *`,
-      [name, description, difficulty, level_order, levelId]
-    );
-
-    if (result.rows.length === 0) {
+    // Get existing level - use flexible query
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
+    
+    let levels = await cosmosService.query('levels', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
+    
+    if (levels.length === 0 && levelIdNum !== null) {
+      levels = await cosmosService.query('levels', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
+    }
+    
+    if (levels.length === 0) {
       return res.status(404).json({ error: 'Level not found' });
     }
+    
+    const existing = levels[0];
 
-    res.json({ success: true, data: result.rows[0] });
+    // Merge updates
+    const updated = {
+      ...existing,
+      ...(name !== undefined && { name }),
+      ...(description !== undefined && { description }),
+      ...(difficulty !== undefined && { difficulty }),
+      ...(level_order !== undefined && { level_order }),
+      updatedAt: new Date().toISOString()
+    };
+
+    const actualLevelId = String(existing.levelid || existing.id || levelIdStr);
+    const result = await cosmosService.updateItem('levels', actualLevelId, actualLevelId, updated);
+
+    res.json({ success: true, data: result });
   } catch (error) {
     console.error('Error updating level:', error);
     res.status(500).json({ error: 'Failed to update level', details: error.message });
@@ -136,24 +187,48 @@ exports.updateLevel = async (req, res) => {
 exports.deleteLevel = async (req, res) => {
   try {
     const { levelId } = req.params;
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
     
-    // Check if level has sessions
-    const sessionsResult = await pool.query(
-      'SELECT COUNT(*) as count FROM sessions WHERE levelid = $1',
-      [levelId]
-    );
+    // Check if level has sessions - try both formats
+    let sessions = await cosmosService.query('sessions', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
     
-    if (parseInt(sessionsResult.rows[0].count) > 0) {
+    if (sessions.length === 0 && levelIdNum !== null) {
+      sessions = await cosmosService.query('sessions', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
+    }
+    
+    if (sessions.length > 0) {
       return res.status(400).json({
         error: 'Cannot delete level with existing sessions. Please delete sessions first.'
       });
     }
 
-    const result = await pool.query('DELETE FROM levels WHERE levelid = $1 RETURNING *', [levelId]);
+    // Check if level exists - use flexible query
+    let levels = await cosmosService.query('levels', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
     
-    if (result.rows.length === 0) {
+    if (levels.length === 0 && levelIdNum !== null) {
+      levels = await cosmosService.query('levels', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
+    }
+    
+    if (levels.length === 0) {
       return res.status(404).json({ error: 'Level not found' });
     }
+    
+    const existing = levels[0];
+    const actualLevelId = String(existing.levelid || existing.id || levelIdStr);
+    await cosmosService.deleteItem('levels', actualLevelId, actualLevelId);
 
     res.json({ success: true, message: 'Level deleted successfully' });
   } catch (error) {
@@ -169,33 +244,46 @@ exports.getNextLevel = async (req, res) => {
   console.log(`🔍 GET NEXT LEVEL: Request for next level after levelId: ${levelId}`);
 
   try {
-    // Get current level's order
-    const currentLevelResult = await pool.query(
-      'SELECT level_order FROM levels WHERE levelid = $1',
-      [levelId]
-    );
+    // Get current level - use flexible query
+    const levelIdStr = String(levelId);
+    const levelIdNum = isNaN(parseInt(levelId)) ? null : parseInt(levelId);
+    
+    let levels = await cosmosService.query('levels', {
+      query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+      parameters: [{ name: '@levelId', value: levelIdStr }]
+    });
+    
+    if (levels.length === 0 && levelIdNum !== null) {
+      levels = await cosmosService.query('levels', {
+        query: 'SELECT * FROM c WHERE c.levelid = @levelId OR c.id = @levelId',
+        parameters: [{ name: '@levelId', value: levelIdNum }]
+      });
+    }
+    
+    if (levels.length === 0) {
+      return res.status(404).json({ error: 'Current level not found' });
+    }
+    
+    const currentLevel = levels[0];
 
-    if (currentLevelResult.rows.length === 0) {
+    if (!currentLevel) {
       return res.status(404).json({ error: 'Current level not found' });
     }
 
-    const currentOrder = currentLevelResult.rows[0].level_order;
+    const currentOrder = currentLevel.level_order || 0;
 
     // Get next level with higher order
-    const nextLevelResult = await pool.query(
-      `SELECT * FROM levels 
-       WHERE level_order > $1 
-       ORDER BY level_order ASC, levelid ASC 
-       LIMIT 1`,
-      [currentOrder]
-    );
+    const nextLevels = await cosmosService.query('levels', {
+      query: 'SELECT * FROM c WHERE c.level_order > @currentOrder ORDER BY c.level_order ASC',
+      parameters: [{ name: '@currentOrder', value: currentOrder }]
+    });
 
-    if (nextLevelResult.rows.length === 0) {
+    if (nextLevels.length === 0) {
       console.log(`   ⚠️ No next level found after levelId ${levelId}`);
       return res.status(200).json(null);
     }
 
-    const nextLevel = nextLevelResult.rows[0];
+    const nextLevel = nextLevels[0];
     console.log(`   ✅ Next level found: LevelID ${nextLevel.levelid}, Name: "${nextLevel.name}"`);
     return res.json(nextLevel);
   } catch (error) {
@@ -203,4 +291,3 @@ exports.getNextLevel = async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch next level', details: error.message });
   }
 };
-

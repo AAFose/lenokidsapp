@@ -73,9 +73,23 @@ export default function ClassesGames() {
   // -------------------- LOAD SESSION --------------------
   useEffect(() => {
     if (!sessions || sessions.length === 0) return;
+    
+    // Ensure sessionIndex is within bounds
+    const validIndex = Math.max(0, Math.min(sessionIndex, sessions.length - 1));
+    if (validIndex !== sessionIndex) {
+      console.warn(`⚠️ Session index ${sessionIndex} out of bounds, using ${validIndex}`);
+      setSessionIndex(validIndex);
+      return;
+    }
+    
     resetSessionState();
     destroyYouTubePlayer();
     const newSession = sessions[sessionIndex];
+    console.log('📊 Loading session at index:', sessionIndex, 'Session:', { 
+      sessionid: newSession?.sessionid || newSession?.id, 
+      session_order: newSession?.session_order,
+      name: newSession?.name 
+    });
     setSession(newSession);
     // Note: we do not auto-load questions. User must click Start Questions.
   }, [sessionIndex, sessions]);
@@ -124,8 +138,21 @@ export default function ClassesGames() {
         return;
       }
 
-      setSessions(sessionRes.data);
-      setSessionIndex(0);
+      // Sort sessions by session_order to ensure correct order
+      const sortedSessions = [...sessionRes.data].sort((a, b) => {
+        const orderA = a.session_order !== undefined && a.session_order !== null ? Number(a.session_order) : 999;
+        const orderB = b.session_order !== undefined && b.session_order !== null ? Number(b.session_order) : 999;
+        return orderA - orderB;
+      });
+      
+      console.log('📊 Sessions loaded:', sortedSessions.length, sortedSessions.map(s => ({ 
+        sessionid: s.sessionid || s.id, 
+        session_order: s.session_order, 
+        name: s.name 
+      })));
+      
+      setSessions(sortedSessions);
+      setSessionIndex(0); // Always start at first session (index 0)
       setSessionScores([]);
       setIsLevelComplete(false);
       setLevelScore(0);
@@ -149,11 +176,17 @@ export default function ClassesGames() {
   const loadQuestions = async (sessionId) => {
     try {
       setErrorMessage('');
+      console.log('📊 Loading questions for sessionId:', sessionId, 'URL:', `${BASE_URL}/questions/session/${sessionId}`);
       const qRes = await axios.get(`${BASE_URL}/questions/session/${sessionId}`);
+      console.log('📊 Questions API response:', qRes.data);
+      
       // Handle both response formats: { data: [...] } or direct array
       let data = Array.isArray(qRes.data) ? qRes.data : (qRes.data?.data ?? qRes.data ?? []);
 
+      console.log('📊 Processed questions data:', data.length, 'questions');
+      
       if (!data || data.length === 0) {
+        console.warn('⚠️ No questions found for session:', sessionId);
         setErrorMessage('No questions found for this session');
         setQuestions([]);
         setAnswers([]);
@@ -211,8 +244,18 @@ export default function ClassesGames() {
     setShowQuestions(false); // hide while loading
     setQuestions([]); // Clear previous questions
     
-    const sessionId = session?.sessionid ?? session?.id;
+    // Try multiple field names for sessionId
+    const sessionId = session?.sessionid ?? session?.sessionId ?? session?.id;
+    console.log('📊 Starting questions for session:', { 
+      session, 
+      sessionId, 
+      sessionid: session?.sessionid, 
+      sessionId_field: session?.sessionId,
+      id: session?.id 
+    });
+    
     if (!sessionId) {
+      console.error('❌ No sessionId found in session object:', session);
       setErrorMessage('Invalid session. Please try again.');
       setShowQuestions(false);
       return;
@@ -220,6 +263,7 @@ export default function ClassesGames() {
     
     try {
       const data = await loadQuestions(sessionId);
+      console.log('📊 Questions loaded:', data?.length || 0, 'questions');
       if (data && data.length > 0) {
         setShowQuestions(true);
         setErrorMessage(''); // Clear any errors
@@ -232,10 +276,11 @@ export default function ClassesGames() {
         }, 100);
       } else {
         setShowQuestions(false);
+        console.warn('⚠️ No questions found for session:', sessionId);
         // Error message is already set by loadQuestions
       }
     } catch (err) {
-      console.error('Error starting questions:', err);
+      console.error('❌ Error starting questions:', err);
       setShowQuestions(false);
       setErrorMessage('Failed to load questions. Please try again.');
     }
@@ -627,7 +672,11 @@ export default function ClassesGames() {
                       
                       if (nextLevelRes.data && nextLevelRes.data.levelid) {
                         // Next level exists - load it
-                        const nextLevelId = parseInt(nextLevelRes.data.levelid.replace('level_', '')) || (levelId + 1);
+                        // Handle both string and number formats
+                        const levelIdValue = nextLevelRes.data.levelid;
+                        const nextLevelId = typeof levelIdValue === 'string' 
+                          ? (parseInt(levelIdValue.replace('level_', '')) || parseInt(levelIdValue) || (levelId + 1))
+                          : (levelIdValue || (levelId + 1));
                         setLevelId(nextLevelId);
                       } else {
                         // No next level - increment manually
@@ -731,8 +780,8 @@ export default function ClassesGames() {
   return (
     <div className="storytelling-wrapper">
       <div className="current-level-session">
-        <h4>Level: {level?.name ?? `Level ${levelId}`}</h4>
-        <h5>Session: {session?.name ?? ''}</h5>
+        <h4>Level: {level?.level_order ?? level?.levelid ?? levelId}</h4>
+        <h5>Session: {session?.session_order ?? (sessionIndex + 1)}</h5>
       </div>
 
       <header className="lesson-header">
@@ -741,7 +790,7 @@ export default function ClassesGames() {
         </Link>
         <div>
           <small>{lessonType}</small>
-          <h4>{session?.name || 'Loading...'}</h4>
+          <h4>Session {session?.session_order ?? (sessionIndex + 1)}</h4>
         </div>
         <span>
           {showQuestions && questions.length > 0 ? `Question ${currentQuestion + 1} of ${questions.length}` : ''}
@@ -881,7 +930,7 @@ export default function ClassesGames() {
 
               {questions[currentQuestion].options.map((opt, idx) => (
                 <button
-                  key={idx}
+                  key={`${currentQuestion}-${idx}-${opt}`}
                   className={`option-btn ${selectedAnswer === idx ? 'selected' : ''}`}
                   onClick={() => !showFeedback && setSelectedAnswer(idx)}
                   disabled={showFeedback}

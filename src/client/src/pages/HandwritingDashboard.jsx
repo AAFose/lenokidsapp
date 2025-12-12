@@ -36,7 +36,9 @@ export default function HandwritingDashboard() {
 
       // Load levels
       const levelsRes = await axios.get(`${BASE_URL}/handwriting/levels`);
-      setLevels(levelsRes.data);
+      const levelsData = Array.isArray(levelsRes.data) ? levelsRes.data : [];
+      console.log('📊 Handwriting levels loaded:', levelsData.length, levelsData);
+      setLevels(levelsData);
 
       let progressData = [];
       
@@ -44,15 +46,19 @@ export default function HandwritingDashboard() {
       if (child?.id) {
         try {
           const progressRes = await axios.get(`${BASE_URL}/handwriting/progress/${child.id}`);
-          progressData = progressRes.data || [];
+          progressData = Array.isArray(progressRes.data) ? progressRes.data : [];
           const progressMap = {};
           progressData.forEach(level => {
-            progressMap[level.levelId] = level;
+            // Handle both levelId and level_id formats
+            const key = level.levelId || level.level_id;
+            if (key) {
+              progressMap[key] = level;
+            }
           });
           setProgress(progressMap);
 
           // Calculate stats
-          calculateStats(progressData, levelsRes.data);
+          calculateStats(progressData, levelsData);
         } catch (err) {
           console.error('Error loading progress:', err);
           // Continue without progress data
@@ -66,17 +72,25 @@ export default function HandwritingDashboard() {
       }
 
       // Determine current level (first incomplete level or last level)
-      const currentLevelData = determineCurrentLevel(levelsRes.data, progressData);
+      const currentLevelData = determineCurrentLevel(levelsData, progressData);
+      console.log('📊 Current level determined:', currentLevelData);
       setCurrentLevel(currentLevelData);
 
       // Load sessions for current level
       if (currentLevelData) {
-        const sessionsRes = await axios.get(`${BASE_URL}/handwriting/sessions/${currentLevelData.level_id}`);
-        setSessions(sessionsRes.data);
+        const levelId = currentLevelData.level_id || currentLevelData.levelId || currentLevelData.id;
+        console.log('📊 Loading sessions for level:', levelId);
+        const sessionsRes = await axios.get(`${BASE_URL}/handwriting/sessions/${levelId}`);
+        const sessionsData = Array.isArray(sessionsRes.data) ? sessionsRes.data : [];
+        console.log('📊 Handwriting sessions loaded:', sessionsData.length, sessionsData);
+        setSessions(sessionsData);
         
         // Find next session
-        const next = findNextSession(sessionsRes.data, currentLevelData, progressData);
+        const next = findNextSession(sessionsData, currentLevelData, progressData);
         setNextSession(next);
+      } else {
+        console.warn('⚠️ No current level determined - levelsData:', levelsData);
+        setSessions([]);
       }
 
       setLoading(false);
@@ -108,7 +122,11 @@ export default function HandwritingDashboard() {
   const determineCurrentLevel = (levelsData, progressData) => {
     // Find first level that is not complete or not all passed
     for (const level of levelsData) {
-      const levelProgress = progressData.find(p => p.levelId === level.level_id);
+      const levelId = level.level_id || level.levelId || level.id;
+      const levelProgress = progressData.find(p => {
+        const pLevelId = p.levelId || p.level_id;
+        return String(pLevelId) === String(levelId);
+      });
       if (!levelProgress || !levelProgress.allPassed) {
         return level;
       }
@@ -118,7 +136,11 @@ export default function HandwritingDashboard() {
   };
 
   const findNextSession = (sessionsData, levelData, progressData) => {
-    const levelProgress = progressData.find(p => p.levelId === levelData.level_id);
+    const levelId = levelData.level_id || levelData.levelId || levelData.id;
+    const levelProgress = progressData.find(p => {
+      const pLevelId = p.levelId || p.level_id;
+      return String(pLevelId) === String(levelId);
+    });
     if (!levelProgress) {
       // No progress - return first session
       return sessionsData[0] || null;
@@ -126,8 +148,9 @@ export default function HandwritingDashboard() {
 
     // Find first session without score
     for (const session of sessionsData) {
-      const sessionScore = levelProgress.sessionScores.find(
-        s => s.sessionId === session.session_id
+      const sessionId = session.session_id || session.sessionId || session.id;
+      const sessionScore = levelProgress.sessionScores?.find(
+        s => String(s.sessionId || s.session_id) === String(sessionId)
       );
       if (!sessionScore || sessionScore.score === null) {
         return session;
@@ -139,12 +162,13 @@ export default function HandwritingDashboard() {
   };
 
   const getSessionStatus = (session, levelProgress) => {
-    if (!levelProgress) {
+    if (!levelProgress || !levelProgress.sessionScores) {
       return { completed: false, score: null, locked: false };
     }
 
+    const sessionId = session.session_id || session.sessionId || session.id;
     const sessionScore = levelProgress.sessionScores.find(
-      s => s.sessionId === session.session_id
+      s => String(s.sessionId || s.session_id) === String(sessionId)
     );
 
     return {
@@ -177,7 +201,9 @@ export default function HandwritingDashboard() {
     );
   }
 
-  const levelProgress = currentLevel ? progress[currentLevel.level_id] : null;
+  // Get level progress - handle different ID formats
+  const levelId = currentLevel ? (currentLevel.level_id || currentLevel.levelId || currentLevel.id) : null;
+  const levelProgress = levelId ? (progress[levelId] || progress[String(levelId)]) : null;
 
   return (
     <div className="hw-page">
