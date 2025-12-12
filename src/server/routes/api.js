@@ -18,6 +18,8 @@ const loginRoutes = require('./loginRoute');
 const storyFeedbackRoutes = require('./storyFeedback');
 const spellingWordsRoutes = require('./spellingWords');
 const handwritingRouter = require('./handwriting');
+const understandingRouter = require('./understanding');
+const speakingRouter = require('./speaking');
 
 // Mount all routes
 router.use('/levels', levelsRouter);
@@ -35,6 +37,8 @@ router.use('/login', loginRoutes);
 router.use('/story-feedback', storyFeedbackRoutes);
 router.use('/spelling-words', spellingWordsRoutes);
 router.use('/handwriting', handwritingRouter);
+router.use('/understanding', understandingRouter);
+router.use('/speaking', speakingRouter);
 
 module.exports = router;
 

@@ -223,6 +223,172 @@ class CosmosService {
     return await this.createItem('handwritingReports', report);
   }
 
+  // Spelling methods
+  async getUncompletedSpellingWords(phonenumber, grade) {
+    try {
+      // Get completed spelling sessions for this user
+      const completedQuery = {
+        query: 'SELECT c.wordId FROM c WHERE c.childphonenumber = @phonenumber',
+        parameters: [{ name: '@phonenumber', value: phonenumber }]
+      };
+      const completedReports = await this.query('spellingReports', completedQuery);
+      const completedWordIds = completedReports.map(c => c.wordId);
+
+      // Get active spelling words for the grade
+      const wordsQuery = {
+        query: 'SELECT * FROM c WHERE c.is_active = true AND (c.grade_level = @grade OR c.grade_level = null)',
+        parameters: [{ name: '@grade', value: grade || 2 }]
+      };
+      const allWords = await this.query('spellingWords', wordsQuery);
+
+      // Return words that haven't been completed
+      const uncompletedWords = allWords.filter(w => !completedWordIds.includes(w.id));
+      
+      // Return a set of 5 random words for practice
+      if (uncompletedWords.length === 0) {
+        return null;
+      }
+
+      // Shuffle and return up to 5 words
+      const shuffled = uncompletedWords.sort(() => 0.5 - Math.random());
+      return shuffled.slice(0, 5);
+    } catch (error) {
+      console.error('Error getting uncompleted spelling words:', error);
+      return null;
+    }
+  }
+
+  async createSpellingReport(reportData) {
+    const report = {
+      id: `${reportData.childphonenumber}_${reportData.wordId}_${Date.now()}`,
+      ...reportData,
+      datetime: new Date().toISOString()
+    };
+    return await this.createItem('spellingReports', report);
+  }
+
+  // Understanding (Maths) methods
+  async getUncompletedUnderstanding(phonenumber, grade) {
+    try {
+      // Get all understanding levels
+      const levels = await this.query('understandingLevels', {
+        query: 'SELECT * FROM c ORDER BY c.level_order ASC'
+      });
+
+      if (levels.length === 0) {
+        return null;
+      }
+
+      // Get completed videos for this user
+      const completedQuery = {
+        query: 'SELECT c.videoId FROM c WHERE c.childphonenumber = @phonenumber',
+        parameters: [{ name: '@phonenumber', value: phonenumber }]
+      };
+      const completedReports = await this.query('understandingReports', completedQuery);
+      const completedVideoIds = completedReports.map(c => c.videoId);
+
+      // Find first level with uncompleted videos
+      for (const level of levels) {
+        const videos = await this.query('understandingVideos', {
+          query: 'SELECT * FROM c WHERE c.level_id = @levelId ORDER BY c.video_order ASC',
+          parameters: [{ name: '@levelId', value: String(level.level_id) }]
+        });
+
+        const uncompletedVideo = videos.find(v => !completedVideoIds.includes(String(v.video_id)));
+        
+        if (uncompletedVideo) {
+          return {
+            ...uncompletedVideo,
+            level: level
+          };
+        }
+      }
+
+      return null; // All completed
+    } catch (error) {
+      console.error('Error getting uncompleted understanding:', error);
+      return null;
+    }
+  }
+
+  async getUnderstandingVideoById(videoId) {
+    const videos = await this.query('understandingVideos', {
+      query: 'SELECT * FROM c WHERE c.video_id = @videoId',
+      parameters: [{ name: '@videoId', value: String(videoId) }]
+    });
+    return videos.length > 0 ? videos[0] : null;
+  }
+
+  async createUnderstandingReport(reportData) {
+    const report = {
+      id: `${reportData.childphonenumber}_${reportData.videoId}_${Date.now()}`,
+      ...reportData,
+      datetime: new Date().toISOString()
+    };
+    return await this.createItem('understandingReports', report);
+  }
+
+  // Speaking methods
+  async getUncompletedSpeakingExercises(phonenumber, grade) {
+    try {
+      // Get all speaking levels
+      const levels = await this.query('speakingLevels', {
+        query: 'SELECT * FROM c ORDER BY c.level_order ASC'
+      });
+
+      if (levels.length === 0) {
+        return null;
+      }
+
+      // Get completed exercises for this user
+      const completedQuery = {
+        query: 'SELECT c.exerciseId FROM c WHERE c.childphonenumber = @phonenumber',
+        parameters: [{ name: '@phonenumber', value: phonenumber }]
+      };
+      const completedReports = await this.query('speakingReports', completedQuery);
+      const completedExerciseIds = completedReports.map(c => c.exerciseId);
+
+      // Find first level with uncompleted exercises
+      for (const level of levels) {
+        const exercises = await this.query('speakingExercises', {
+          query: 'SELECT * FROM c WHERE c.level_id = @levelId ORDER BY c.exercise_order ASC',
+          parameters: [{ name: '@levelId', value: String(level.level_id) }]
+        });
+
+        const uncompletedExercise = exercises.find(e => !completedExerciseIds.includes(String(e.exercise_id)));
+        
+        if (uncompletedExercise) {
+          return {
+            ...uncompletedExercise,
+            level: level
+          };
+        }
+      }
+
+      return null; // All completed
+    } catch (error) {
+      console.error('Error getting uncompleted speaking exercises:', error);
+      return null;
+    }
+  }
+
+  async getSpeakingExerciseById(exerciseId) {
+    const exercises = await this.query('speakingExercises', {
+      query: 'SELECT * FROM c WHERE c.exercise_id = @exerciseId',
+      parameters: [{ name: '@exerciseId', value: String(exerciseId) }]
+    });
+    return exercises.length > 0 ? exercises[0] : null;
+  }
+
+  async createSpeakingReport(reportData) {
+    const report = {
+      id: `${reportData.childphonenumber}_${reportData.exerciseId}_${Date.now()}`,
+      ...reportData,
+      datetime: new Date().toISOString()
+    };
+    return await this.createItem('speakingReports', report);
+  }
+
   // User Access & Subscription methods
   async getUserAccessToService(phonenumber, service) {
     const querySpec = {

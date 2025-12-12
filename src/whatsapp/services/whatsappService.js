@@ -128,7 +128,8 @@ class WhatsAppService {
       `*1* - Classes & Games 📚🎮\n` +
       `*2* - Story Telling 📖\n` +
       `*3* - Handwriting ✍️\n` +
-      `*4* - Dictionary 📖\n\n` +
+      `*4* - Dictionary 📖\n` +
+      `*5* - Spelling Practice ✏️\n\n*6* - Understanding (Maths) 📐\n*7* - Speaking Practice 🎤\n\n` +
       `*0* - Back to Menu\n` +
       `*#u* - Update Profile\n` +
       `*#s* - Subscription Info`;

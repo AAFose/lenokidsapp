@@ -9,6 +9,9 @@ const classesGamesFlow = require('../flows/classesGamesFlow');
 const storytellingFlow = require('../flows/storytellingFlow');
 const handwritingFlow = require('../flows/handwritingFlow');
 const defineFlow = require('../flows/defineFlow');
+const spellingFlow = require('../flows/spellingFlow');
+const understandingFlow = require('../flows/understandingFlow');
+const speakingFlow = require('../flows/speakingFlow');
 
 /**
  * Main generate_response method - similar to reference Python code
@@ -55,6 +58,12 @@ async function generate_response(request, queryResults) {
       await storytellingFlow.handle(userPhone, userMessage, substep, tracker);
     } else if (step === 'handwriting') {
       await handwritingFlow.handle(userPhone, userMessage, substep, tracker);
+    } else if (step === 'spelling') {
+      await spellingFlow.handle(userPhone, userMessage, substep, tracker);
+    } else if (step === 'understanding') {
+      await understandingFlow.handle(userPhone, userMessage, substep, tracker);
+    } else if (step === 'speaking') {
+      await speakingFlow.handle(userPhone, userMessage, substep, tracker);
     } else if (step === 'define') {
       await defineFlow.handle(userPhone, userMessage);
     } else if (['quit', 'cancel', 'back', '0', 'no', 'menu'].includes(userMessage.toLowerCase())) {
@@ -104,6 +113,12 @@ async function handleMenuStep(userPhone, userMessage, tracker) {
     await handwritingFlow.handleMenuOption3(userPhone);
   } else if (messageLower === '4') {
     await defineFlow.handleMenuOption4(userPhone);
+  } else if (messageLower === '5') {
+    await spellingFlow.handleMenuOption5(userPhone);
+  } else if (messageLower === '6') {
+    await understandingFlow.handleMenuOption6(userPhone);
+  } else if (messageLower === '7') {
+    await speakingFlow.handleMenuOption7(userPhone);
   } else if (messageLower.startsWith('df ')) {
     await defineFlow.handleDefineCommand(userPhone, userMessage);
   } else {

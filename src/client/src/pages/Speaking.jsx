@@ -1,13 +1,9 @@
 // src/views/Speaking.jsx
 import React from "react";
-import Storytelling from "./Storytelling"; // adjust path if needed
+import SpeakingDashboard from "./SpeakingDashboard";
 
 const Speaking = () => {
-  return (
-    <div>
-      <Storytelling />
-    </div>
-  );
+  return <SpeakingDashboard />;
 };
 
 export default Speaking;

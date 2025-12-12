@@ -151,6 +151,10 @@ export default function ChildProgress() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <Link to="/admin" className="btn-outline">Parent Overview</Link>
                 <Link to="/admin/settings" className="btn-outline">Settings</Link>
+                <Link to="/admin/handwriting" className="btn-outline">Handwriting Management</Link>
+                <Link to="/admin/spelling" className="btn-outline">Spelling & Dictionary Management</Link>
+                <Link to="/admin/understanding" className="btn-outline">Understanding (Maths) Management</Link>
+                <Link to="/admin/speaking" className="btn-outline">Speaking Management</Link>
                 <Link to="/admin/subscription" className="btn-outline">Subscription Management</Link>
               </div>
             </section>

@@ -75,6 +75,16 @@ const containers = {
   handwritingLevels: database.container('handwritingLevels'),
   handwritingSessions: database.container('handwritingSessions'),
   handwritingScores: database.container('handwritingScores'),
+  spellingReports: database.container('spellingReports'),
+  // Understanding (Maths) containers
+  understandingLevels: database.container('understandingLevels'),
+  understandingVideos: database.container('understandingVideos'),
+  understandingQuestions: database.container('understandingQuestions'),
+  understandingReports: database.container('understandingReports'),
+  // Speaking containers
+  speakingLevels: database.container('speakingLevels'),
+  speakingExercises: database.container('speakingExercises'),
+  speakingReports: database.container('speakingReports'),
 };
 
 // Initialize containers (create if they don't exist)
@@ -103,6 +113,7 @@ async function initializeContainers() {
       { id: 'reports', partitionKey: '/childphonenumber' },
       { id: 'storytellingReports', partitionKey: '/childphonenumber' },
       { id: 'handwritingReports', partitionKey: '/childphonenumber' },
+      { id: 'spellingReports', partitionKey: '/childphonenumber' },
       { id: 'userAccessToService', partitionKey: '/phonenumber' },
       { id: 'userContentCount', partitionKey: '/phonenumber' },
       { id: 'userSubscriptions', partitionKey: '/phonenumber' },
@@ -112,6 +123,15 @@ async function initializeContainers() {
       { id: 'handwritingLevels', partitionKey: '/level_id' },
       { id: 'handwritingSessions', partitionKey: '/level_id' },
       { id: 'handwritingScores', partitionKey: '/child_id' },
+      // Understanding (Maths) containers
+      { id: 'understandingLevels', partitionKey: '/level_id' },
+      { id: 'understandingVideos', partitionKey: '/level_id' },
+      { id: 'understandingQuestions', partitionKey: '/video_id' },
+      { id: 'understandingReports', partitionKey: '/childphonenumber' },
+      // Speaking containers
+      { id: 'speakingLevels', partitionKey: '/level_id' },
+      { id: 'speakingExercises', partitionKey: '/level_id' },
+      { id: 'speakingReports', partitionKey: '/childphonenumber' },
     ];
 
     for (const def of containerDefinitions) {

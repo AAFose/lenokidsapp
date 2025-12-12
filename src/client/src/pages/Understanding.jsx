@@ -1,13 +1,9 @@
 // src/views/Understanding.jsx
 import React from "react";
-import Storytelling from "./Storytelling"; // adjust path if needed
+import UnderstandingDashboard from "./UnderstandingDashboard";
 
 const Understanding = () => {
-  return (
-    <div>
-      <Storytelling />
-    </div>
-  );
+  return <UnderstandingDashboard />;
 };
 
 export default Understanding;

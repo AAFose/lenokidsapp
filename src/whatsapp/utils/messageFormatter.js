@@ -5,7 +5,10 @@ class MessageFormatter {
       `*1* - Classes & Games 📚🎮\n` +
       `*2* - Story Telling 📖\n` +
       `*3* - Handwriting ✍️\n` +
-      `*4* - Dictionary 📖\n\n` +
+      `*4* - Dictionary 📖\n` +
+      `*5* - Spelling Practice ✏️\n` +
+      `*6* - Understanding (Maths) 📐\n` +
+      `*7* - Speaking Practice 🎤\n\n` +
       `*0* - Back to Menu\n` +
       `*#u* - Update Profile\n` +
       `*#s* - Subscription Info`;
@@ -19,6 +22,9 @@ class MessageFormatter {
       `• Type *2* - Start Story Telling\n` +
       `• Type *3* - Start Handwriting\n` +
       `• Type *4* - Use Dictionary\n` +
+      `• Type *5* - Start Spelling Practice\n` +
+      `• Type *6* - Start Understanding (Maths) Lesson\n` +
+      `• Type *7* - Start Speaking Practice\n` +
       `• Type *#u* - Update your profile\n` +
       `• Type *#s* - View subscription info\n\n` +
       `*Dictionary Usage:*\n` +

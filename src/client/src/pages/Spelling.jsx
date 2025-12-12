@@ -1,87 +1,116 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Volume2, CheckCircle, XCircle, Search } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import { API_URL } from '../config/api';
+import axios from 'axios';
+import SpellingPractice from '../components/SpellingPractice';
+import DictionaryTools from '../components/DictionaryTools';
+import { getWordOfTheDay, setWordOfTheDay } from '../utils/storageUtils';
 import '../styles/Spelling.css';
 
-const spellingWords = [
-  { word: 'beautiful', definition: 'pleasing the senses or mind aesthetically', partOfSpeech: 'adjective', example: 'The sunset was beautiful.' },
-  { word: 'adventure', definition: 'an exciting or unusual experience', partOfSpeech: 'noun', example: 'Their trip was a great adventure.' },
-  { word: 'curious', definition: 'eager to know or learn something', partOfSpeech: 'adjective', example: 'She was curious about the world.' },
-  { word: 'magnificent', definition: 'impressively beautiful or grand', partOfSpeech: 'adjective', example: 'The palace was magnificent.' },
-  { word: 'journey', definition: 'an act of traveling from one place to another', partOfSpeech: 'noun', example: 'They began their long journey.' },
-];
-
-const dictionaryData = {
-  book: { word: 'book', partOfSpeech: 'noun', definition: 'A written or printed work consisting of pages bound together', example: 'She borrowed a book from the library.', synonyms: ['volume', 'tome', 'publication', 'novel'] },
-  adventure: { word: 'adventure', partOfSpeech: 'noun', definition: 'An exciting or unusual experience', example: 'Their camping trip was a real adventure.', synonyms: ['journey', 'expedition', 'quest', 'voyage'] },
-  beautiful: { word: 'beautiful', partOfSpeech: 'adjective', definition: 'Pleasing the senses or mind aesthetically', example: 'The garden looked beautiful in spring.', synonyms: ['lovely', 'gorgeous', 'stunning', 'pretty'] },
-  curious: { word: 'curious', partOfSpeech: 'adjective', definition: 'Eager to know or learn something', example: 'Children are naturally curious.', synonyms: ['inquisitive', 'interested', 'questioning'] },
-};
+const BASE_URL = API_URL;
 
 export default function Spelling() {
   const { addActivity, updateSkillLevel, addStars } = useAppContext();
 
   const [activeTab, setActiveTab] = useState('spelling');
-  const [spellingAnswer, setSpellingAnswer] = useState('');
-  const [showSpellingFeedback, setShowSpellingFeedback] = useState(false);
-  const [currentWordIndex, setCurrentWordIndex] = useState(0);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [incorrectCount, setIncorrectCount] = useState(0);
+  const [spellingWords, setSpellingWords] = useState([]);
+  const [dictionaryData, setDictionaryData] = useState({});
+  const [wordOfTheDay, setWordOfTheDayState] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [practiceComplete, setPracticeComplete] = useState(false);
 
-  const [defineWord, setDefineWord] = useState('');
-  const [showDefinition, setShowDefinition] = useState(false);
-  const [recentSearches, setRecentSearches] = useState(['beautiful', 'adventure', 'curious', 'book']);
+  // Fetch spelling words from API
+  useEffect(() => {
+    fetchSpellingWords();
+    fetchWordOfTheDay();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const currentWord = spellingWords[currentWordIndex];
+  const fetchSpellingWords = useCallback(async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${BASE_URL}/spelling-words?is_active=true`);
+      const words = response.data?.data || response.data || [];
+      setSpellingWords(words);
 
-  const handleSpellingSubmit = () => {
-    setShowSpellingFeedback(true);
-    const isCorrect = spellingAnswer.toLowerCase().trim() === currentWord.word.toLowerCase();
-
-    if (isCorrect) {
-      setCorrectCount(prev => prev + 1);
-      addStars(5);
-      updateSkillLevel('Spelling', 2);
-    } else {
-      setIncorrectCount(prev => prev + 1);
-      updateSkillLevel('Spelling', -1);
+      // Convert to dictionary map for easy lookup (case-insensitive key)
+      const dictMap = {};
+      words.forEach(word => {
+        if (word.word) {
+          dictMap[word.word.toLowerCase()] = word;
+        }
+      });
+      setDictionaryData(dictMap);
+    } catch (error) {
+      console.error('Error fetching spelling words:', error);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
-  const handleNextWord = () => {
-    if (currentWordIndex < spellingWords.length - 1) {
-      setSpellingAnswer('');
-      setShowSpellingFeedback(false);
-      setCurrentWordIndex(prev => prev + 1);
-    } else {
-      const score = Math.round((correctCount / spellingWords.length) * 100);
-      addActivity({ type: 'Spelling', topic: 'Grade 2 Words', score, timeSpent: 10 });
-    }
-  };
-
-  const handleDefineSearch = () => {
-    if (defineWord.trim()) {
-      setShowDefinition(true);
-      if (!recentSearches.includes(defineWord.toLowerCase())) {
-        setRecentSearches(prev => [defineWord.toLowerCase(), ...prev.slice(0, 3)]);
+  const fetchWordOfTheDay = async () => {
+    try {
+      // Check if we have a word of the day for today
+      const storedWord = getWordOfTheDay();
+      if (storedWord) {
+        setWordOfTheDayState(storedWord);
+        return;
       }
+
+      // Fetch new word of the day from API
+      try {
+        const response = await axios.get(`${BASE_URL}/spelling-words/word-of-the-day`);
+        if (response.data?.success && response.data.data) {
+          const word = response.data.data;
+          setWordOfTheDayState(word);
+          setWordOfTheDay(word.word);
+        }
+      } catch (fetchError) {
+        // Silently fail - word of the day is optional
+        console.warn('Could not fetch word of the day:', fetchError.message);
+      }
+    } catch (error) {
+      console.error('Error in fetchWordOfTheDay:', error);
     }
   };
 
-  const playAudio = () => {
-    const utterance = new SpeechSynthesisUtterance(currentWord.word);
-    window.speechSynthesis.speak(utterance);
-  };
+  const handlePracticeComplete = useCallback(() => {
+    setPracticeComplete(true);
+  }, []);
 
-  const accuracy = correctCount + incorrectCount > 0
-    ? Math.round((correctCount / (correctCount + incorrectCount)) * 100)
-    : 0;
+  const handleStartNewPractice = useCallback(() => {
+    setPracticeComplete(false);
+    fetchSpellingWords();
+  }, [fetchSpellingWords]);
+
+  // Memoize active words for spelling practice
+  const activeSpellingWords = useMemo(() => {
+    return spellingWords.filter(word => word.is_active !== false);
+  }, [spellingWords]);
+
+  if (loading) {
+    return (
+      <div className="spelling-dictionary-wrapper">
+        <div className="container">
+          <header className="header">
+            <Link to="/child-dashboard" className="back-button">
+              <ArrowLeft />
+            </Link>
+            <h1>Spelling & Dictionary Tools</h1>
+          </header>
+          <main className="main-content">
+            <div style={{ textAlign: 'center', padding: '48px' }}>Loading...</div>
+          </main>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="spelling-wrapper">
+    <div className="spelling-dictionary-wrapper">
       <div className="container">
-
         <header className="header">
           <Link to="/child-dashboard" className="back-button">
             <ArrowLeft />
@@ -109,131 +138,36 @@ export default function Spelling() {
           <div className="tab-content">
             {activeTab === 'spelling' && (
               <div className="spelling-tab">
-
-                <div className="progress">
-                  Word {currentWordIndex + 1} of {spellingWords.length}
-                </div>
-
-                <div className="spelling-challenge">
-                  <div>Listen and spell:</div>
-
-                  <button onClick={playAudio} className="play-button">
-                    <Volume2 /> Play Word
-                  </button>
-
-                  <input
-                    type="text"
-                    value={spellingAnswer}
-                    onChange={e => setSpellingAnswer(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && !showSpellingFeedback && spellingAnswer.trim() && handleSpellingSubmit()}
-                    placeholder="Type your spelling here"
-                    disabled={showSpellingFeedback}
-                  />
-
-                  {!showSpellingFeedback ? (
+                {practiceComplete ? (
+                  <div style={{ textAlign: 'center', padding: '48px' }}>
+                    <h2>Practice Complete! 🎉</h2>
                     <button
-                      onClick={handleSpellingSubmit}
-                      disabled={!spellingAnswer.trim()}
+                      onClick={handleStartNewPractice}
                       className="check-button"
+                      style={{ marginTop: '24px' }}
                     >
-                      Check Spelling
+                      Start New Practice
                     </button>
-                  ) : (
-                    <div className="feedback">
-                      {spellingAnswer.toLowerCase().trim() === currentWord.word.toLowerCase() ? (
-                        <div className="correct"><CheckCircle /> Correct! 🎉</div>
-                      ) : (
-                        <div className="incorrect"><XCircle /> Not quite right</div>
-                      )}
-
-                      {spellingAnswer.toLowerCase().trim() !== currentWord.word.toLowerCase() && (
-                        <div>Correct spelling: <strong>{currentWord.word}</strong></div>
-                      )}
-
-                      <div className="definition">
-                        <div><strong>Definition:</strong> {currentWord.definition}</div>
-                        <div><strong>Example:</strong> {currentWord.example}</div>
-                      </div>
-
-                      <button onClick={handleNextWord} className="next-button">
-                        {currentWordIndex < spellingWords.length - 1 ? 'Next Word' : 'Complete Practice'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="stats">
-                  <div>Correct: {correctCount}</div>
-                  <div>Incorrect: {incorrectCount}</div>
-                  <div>Accuracy: {accuracy}%</div>
-                </div>
-
+                  </div>
+                ) : (
+                  <SpellingPractice
+                    words={activeSpellingWords}
+                    onComplete={handlePracticeComplete}
+                    addStars={addStars}
+                    updateSkillLevel={updateSkillLevel}
+                    addActivity={addActivity}
+                  />
+                )}
               </div>
             )}
 
             {activeTab === 'define' && (
               <div className="define-tab">
-
-                <div className="search-box">
-                  <input
-                    type="text"
-                    value={defineWord}
-                    onChange={e => setDefineWord(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && handleDefineSearch()}
-                    placeholder="Type a word..."
-                  />
-
-                  <button onClick={handleDefineSearch}>
-                    <Search /> Search
-                  </button>
-                </div>
-
-                {showDefinition && dictionaryData[defineWord.toLowerCase()] ? (
-                  <div className="definition-result">
-                    <h2>{dictionaryData[defineWord.toLowerCase()].word}</h2>
-                    <div className="part-of-speech">
-                      {dictionaryData[defineWord.toLowerCase()].partOfSpeech}
-                    </div>
-
-                    <button onClick={() => {
-                      const utter = new SpeechSynthesisUtterance(defineWord);
-                      window.speechSynthesis.speak(utter);
-                    }}>
-                      <Volume2 />
-                    </button>
-
-                    <p>{dictionaryData[defineWord.toLowerCase()].definition}</p>
-                    <p>Example: "{dictionaryData[defineWord.toLowerCase()].example}"</p>
-
-                    <div className="synonyms">
-                      {dictionaryData[defineWord.toLowerCase()].synonyms.map(s => (
-                        <button
-                          key={s}
-                          onClick={() => { setDefineWord(s); handleDefineSearch(); }}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="definition-placeholder">
-                    <Search /> Type a word above to see its definition, pronunciation, and examples.
-                  </div>
-                )}
-
-                <div className="recent-searches">
-                  Recent searches:
-                  {recentSearches.map(word => (
-                    <button
-                      key={word}
-                      onClick={() => { setDefineWord(word); setShowDefinition(true); }}
-                    >
-                      {word}
-                    </button>
-                  ))}
-                </div>
-
+                <DictionaryTools
+                  dictionaryData={dictionaryData}
+                  wordOfTheDay={wordOfTheDay}
+                  onWordOfTheDayFetch={fetchWordOfTheDay}
+                />
               </div>
             )}
           </div>
@@ -258,7 +192,6 @@ export default function Spelling() {
             )}
           </ul>
         </section>
-
       </div>
     </div>
   );
