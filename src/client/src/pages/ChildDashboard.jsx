@@ -4,7 +4,7 @@ import { useAppContext } from '../context/AppContext';
 import '../styles/ChildDashboard.css';
 
 export function ChildDashboard() {
-  const { userData } = useAppContext();
+  const { userData, logout } = useAppContext();
   const navigate = useNavigate();
 
   const activities = [
@@ -39,6 +39,16 @@ export function ChildDashboard() {
             </div>
             <button className="avatar-link" onClick={() => navigate('/parent-dashboard')}>
               <div className="avatar-circle">{userData.avatar}</div>
+            </button>
+            <button
+              className="btn-start"
+              style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+              onClick={() => {
+                logout();
+                navigate('/log');
+              }}
+            >
+              Sign Out
             </button>
           </div>
         </div>

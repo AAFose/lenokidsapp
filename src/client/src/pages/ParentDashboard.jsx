@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Download, Mail, TrendingUp, Award, Calendar, FileText } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
@@ -10,7 +10,8 @@ import { API_URL } from '../config/api';
 const BASE_URL = API_URL;
 
 export function ParentDashboard() {
-  const { userData, child } = useAppContext();
+  const navigate = useNavigate();
+  const { userData, child, logout } = useAppContext();
 
   const [speakingProgress, setSpeakingProgress] = useState(null);
   const [understandingProgress, setUnderstandingProgress] = useState(null);
@@ -25,6 +26,11 @@ export function ParentDashboard() {
   const memberSince = child?.createdAt
     ? new Date(child.createdAt).toLocaleDateString()
     : '—';
+
+  const handleLogout = () => {
+    logout();
+    navigate('/log');
+  };
 
   // Fetch per-feature progress for this child
   useEffect(() => {
@@ -180,6 +186,7 @@ export function ParentDashboard() {
             <Link to="/subscription" className="btn-outline">Manage Subscription</Link>
             <Link to="/admin" className="btn-outline">Admin Dashboard</Link>
             <Link to="/child-dashboard" className="btn-primary">View as Child</Link>
+            <button className="btn-outline" onClick={handleLogout}>Sign Out</button>
           </div>
         </div>
 

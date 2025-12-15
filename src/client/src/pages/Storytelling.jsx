@@ -36,6 +36,7 @@ export default function Storytelling() {
   const [sessionScores, setSessionScores] = useState([]);
   const [isLevelComplete, setIsLevelComplete] = useState(false);
   const [levelScore, setLevelScore] = useState(0);
+  const [allLevelsComplete, setAllLevelsComplete] = useState(false);
   
   // Rating and feedback state (shown after questions)
   const [showRating, setShowRating] = useState(false);
@@ -110,6 +111,7 @@ export default function Storytelling() {
       setSession(null);
       resetSessionState();
       setIsLevelComplete(false); // Reset completion state
+      setAllLevelsComplete(false);
       setLevelScore(0);
       
       // Try to get all levels first to see what's available
@@ -156,6 +158,7 @@ export default function Storytelling() {
       setSessionIndex(0);
       setSessionScores([]);
       setIsLevelComplete(false);
+      setAllLevelsComplete(false);
       setLevelScore(0);
       setErrorMessage('');
     } catch (err) {
@@ -189,6 +192,7 @@ export default function Storytelling() {
       
       // Reset completion state on error
       setIsLevelComplete(false);
+      setAllLevelsComplete(false);
       setLevelScore(0);
     }
   };
@@ -562,8 +566,8 @@ export default function Storytelling() {
 
   // -------------------- LEVEL COMPLETION UI --------------------
   if (isLevelComplete) {
-    // No 85% requirement - just show completion
-    const allLevelsCompleted = levelScore === 100 && !level;
+    // allLevelsComplete indicates there are no more levels left in the system
+    const allLevelsCompleted = allLevelsComplete;
     const pokiGamesUrl = 'https://poki.com';
     
     return (
@@ -662,29 +666,27 @@ export default function Storytelling() {
                     try {
                       const currentLevelId = level?.levelid ?? level?.id ?? levelId;
                       const nextLevelRes = await axios.get(`${BASE_URL}/levels/next/${currentLevelId}`);
-                      
-                      if (nextLevelRes.data && nextLevelRes.data.levelid) {
-                        const nextLevelId = parseInt(nextLevelRes.data.levelid.replace('level_', '')) || (levelId + 1);
-                        setLevelId(nextLevelId);
-                      } else {
-                        setLevelId(levelId + 1);
+                      const next = nextLevelRes.data;
+
+                      // If there is no next level, mark all levels as complete and keep the child on this screen
+                      if (!next) {
+                        setAllLevelsComplete(true);
+                        return;
                       }
-                      
+
+                      const nextLevelId = next.levelid ?? next.id ?? currentLevelId;
+                      setLevelId(nextLevelId);
                       setSessionScores([]);
                       setIsLevelComplete(false);
+                      setAllLevelsComplete(false);
                       setIsComplete(false);
                       setLevelScore(0);
                       setShowQuestions(false);
                       resetSessionState();
                     } catch (err) {
                       console.error('Error loading next level:', err);
-                      setLevelId(levelId + 1);
-                      setSessionScores([]);
-                      setIsLevelComplete(false);
-                      setIsComplete(false);
-                      setLevelScore(0);
-                      setShowQuestions(false);
-                      resetSessionState();
+                      // If we can't find or load a next level, treat it as all levels complete
+                      setAllLevelsComplete(true);
                     }
                   }}
                   className="btn-secondary"

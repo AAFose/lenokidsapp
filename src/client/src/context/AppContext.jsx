@@ -130,6 +130,18 @@ export function AppProvider({ children }) {
     }
   };
 
+  // ----- Logout / Sign out -----
+  const logout = () => {
+    try {
+      localStorage.removeItem('lenoKidsUserData');
+    } catch (e) {
+      // ignore storage errors
+    }
+    setChild(null);
+    setProgress({});
+    setUserData(defaultUserData);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -142,6 +154,7 @@ export function AppProvider({ children }) {
         setChild,
         progress,
         updateChildProgress,
+        logout,
       }}
     >
       {children}
