@@ -27,7 +27,7 @@ class ValidationService {
     return true;
   }
 
-  // Validate age (numeric, reasonable range)
+  // Validate age (numeric, LenoKids range 5–13)
   isValidAge(age) {
     if (!age || typeof age !== 'string') {
       return false;
@@ -40,8 +40,8 @@ class ValidationService {
       return false;
     }
     
-    // Check reasonable age range (3-18 for children)
-    if (ageNum < 3 || ageNum > 18) {
+    // Check strict age range (5–13 for LenoKids)
+    if (ageNum < 5 || ageNum > 13) {
       return false;
     }
     
@@ -79,8 +79,8 @@ class ValidationService {
     
     const trimmed = phone.trim();
     
-    // Remove common formatting characters
-    const cleaned = trimmed.replace(/[\s\-\(\)]/g, '');
+    // Remove common formatting characters including + sign
+    const cleaned = trimmed.replace(/[\s\-\(\)\+]/g, '');
     
     // Check if it's all digits
     if (!/^\d+$/.test(cleaned)) {

@@ -20,7 +20,8 @@ export function RegistrationPage() {
     grade: '',
     school: '',
     location: '',
-    parentEmail: ''
+    parentEmail: '',
+    phone: ''
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -37,12 +38,21 @@ export function RegistrationPage() {
       return false;
     }
     const ageNum = parseInt(formData.age);
-    if (isNaN(ageNum) || ageNum < 5 || ageNum > 18) {
-      setError('Age must be a number between 5 and 18');
+    // App is strictly for ages 5–13
+    if (isNaN(ageNum) || ageNum < 5 || ageNum > 13) {
+      setError('LenoKids is for children aged 5 to 13. Please enter an age between 5 and 13.');
+      return false;
+    }
+    if (!formData.parentEmail && !formData.phone) {
+      setError('Either email or phone number is required');
       return false;
     }
     if (formData.parentEmail && !/^\S+@\S+\.\S+$/.test(formData.parentEmail)) {
       setError('Invalid email format');
+      return false;
+    }
+    if (formData.phone && !/^[\d\s\-\+\(\)]+$/.test(formData.phone)) {
+      setError('Invalid phone number format');
       return false;
     }
     setError('');
@@ -70,7 +80,9 @@ export function RegistrationPage() {
       }
     } catch (err) {
       console.error('Registration error:', err);
-      setError('Server error. Please try again later.');
+      // Show the actual error message from the server
+      const errorMessage = err.response?.data?.message || err.response?.data?.error || 'Server error. Please try again later.';
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -163,13 +175,27 @@ export function RegistrationPage() {
             placeholder="City or Town"
           />
 
-          <label>Parent Email (Optional)</label>
+          <label>Parent Email (Optional - Required if no phone)</label>
           <input
             name="parentEmail"
+            type="email"
             value={formData.parentEmail}
             onChange={handleChange}
             placeholder="Parent Email"
           />
+
+          <label>Phone Number (Optional - Required if no email)</label>
+          <input
+            name="phone"
+            type="tel"
+            value={formData.phone}
+            onChange={handleChange}
+            placeholder="Phone number (e.g., +1234567890)"
+          />
+
+          <p style={{ fontSize: '0.9em', color: '#666', marginTop: '10px' }}>
+            Note: You must provide either email or phone number.
+          </p>
 
           <button type="submit" className="btn-primary mt-4" disabled={loading}>
             {loading ? 'Registering...' : 'Register'}

@@ -13,7 +13,8 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const [step, setStep] = useState('input'); // input | otp
-  const [formData, setFormData] = useState({ name: '', email: '' });
+  const [formData, setFormData] = useState({ name: '', email: '', phone: '' });
+  const [loginMethod, setLoginMethod] = useState('email'); // 'email' or 'phone'
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [info, setInfo] = useState(''); // For info messages
@@ -24,15 +25,31 @@ export function LoginPage() {
   // -------------------- HANDLE LOGIN REQUEST --------------------
   const handleLoginRequest = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.email) {
-      setError('Name and email are required');
+    if (!formData.email && !formData.phone) {
+      setError('Either email or phone number is required');
       return;
     }
     try {
-      await axios.post(`${BASE_URL}/login/request`, formData);
+      const payload = {};
+      if (formData.name) payload.name = formData.name;
+      if (formData.email) {
+        payload.email = formData.email;
+        setLoginMethod('email');
+      }
+      if (formData.phone) {
+        payload.phone = formData.phone;
+        setLoginMethod('phone');
+      }
+      
+      const response = await axios.post(`${BASE_URL}/login/request`, payload);
       setStep('otp');
       setError('');
-      setInfo(`OTP has been sent to ${formData.email}`);
+      const method = response.data.method || loginMethod;
+      if (method === 'email') {
+        setInfo(`OTP has been sent to ${formData.email}`);
+      } else {
+        setInfo(`OTP has been sent to your WhatsApp number ${formData.phone}`);
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Error sending OTP');
     }
@@ -42,9 +59,16 @@ export function LoginPage() {
   const handleOtpVerify = async (e) => {
     e.preventDefault();
     try {
-      const res = await axios.post(`${BASE_URL}/login/verify`, { ...formData, otp });
+      const payload = { otp };
+      if (formData.email) payload.email = formData.email;
+      if (formData.phone) payload.phone = formData.phone;
+      
+      const res = await axios.post(`${BASE_URL}/login/verify`, payload);
       // On success, set the child profile in AppContext
       setChild(res.data.child);
+      if (res.data.provisional) {
+        setInfo('To have a profile you need to register.');
+      }
       navigate('/child-dashboard');
     } catch (err) {
       setError(err.response?.data?.error || 'OTP verification failed');
@@ -61,7 +85,7 @@ export function LoginPage() {
         </header>
 
         <p className="welcome-message">
-          Welcome back! Enter your registered name and email to receive your login code.
+          Welcome back! Enter your email or phone number to receive your login code. Name is optional.
         </p>
 
         {info && <p className="info-message">{info}</p>}
@@ -69,7 +93,7 @@ export function LoginPage() {
 
         {step === 'input' && (
           <form onSubmit={handleLoginRequest}>
-            <label>Name*</label>
+            <label>Name (Optional)</label>
             <input
               name="name"
               value={formData.name}
@@ -77,13 +101,27 @@ export function LoginPage() {
               placeholder="Full Name"
             />
 
-            <label>Email*</label>
+            <label>Email (Optional)</label>
             <input
               name="email"
+              type="email"
               value={formData.email}
               onChange={handleChange}
-              placeholder="Email"
+              placeholder="Email address"
             />
+
+            <label>Phone Number (Optional - Required if no email)</label>
+            <input
+              name="phone"
+              type="tel"
+              value={formData.phone}
+              onChange={handleChange}
+              placeholder="Phone number (e.g., +1234567890)"
+            />
+
+            <p style={{ fontSize: '0.9em', color: '#666', marginTop: '10px' }}>
+              Note: You must provide either email or phone number. If you provide phone, OTP will be sent via WhatsApp.
+            </p>
 
             <button type="submit" className="btn-primary mt-4">Send OTP</button>
           </form>

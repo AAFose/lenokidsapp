@@ -112,8 +112,10 @@ class CosmosService {
   }
 
   async createChild(childData) {
+    const phone = childData.phonenumber;
     const child = {
-      phonenumber: childData.phonenumber,
+      id: phone, // ensure required id matches partition key
+      phonenumber: phone,
       ...childData,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -122,10 +124,18 @@ class CosmosService {
   }
 
   async updateChild(phonenumber, updates) {
-    return await this.updateItem('child', phonenumber, phonenumber, {
+    // Fetch existing document to avoid replacing with a partial payload
+    const existing = await this.getUserByPhone(phonenumber);
+    const base = existing || { id: phonenumber, phonenumber };
+    const merged = {
+      ...base,
       ...updates,
-      updatedAt: new Date().toISOString()
-    });
+      id: base.id || phonenumber,
+      phonenumber,
+      updatedAt: new Date().toISOString(),
+      createdAt: base.createdAt || new Date().toISOString()
+    };
+    return await this.updateItem('child', phonenumber, phonenumber, merged);
   }
 
   // Classes & Games methods

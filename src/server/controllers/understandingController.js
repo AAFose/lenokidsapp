@@ -1,5 +1,16 @@
 // controllers/understandingController.js - Understanding (Maths) feature API endpoints (Cosmos DB)
 const cosmosService = require('../services/cosmosService');
+const { getAzureBlobUrlWithSAS, isAzureBlobUrl, getBlobNameFromUrl } = require('../config/azure');
+
+async function withSignedVideo(video) {
+  const url = video.video_url || video.videoUrl;
+  if (url && isAzureBlobUrl(url)) {
+    const blobName = getBlobNameFromUrl(url);
+    const signed = await getAzureBlobUrlWithSAS(blobName, 'videos', 240);
+    return { ...video, video_url: signed, videoUrl: signed };
+  }
+  return { ...video };
+}
 
 // Get all understanding levels
 exports.getUnderstandingLevels = async (req, res) => {
@@ -37,8 +48,9 @@ exports.getUnderstandingVideos = async (req, res) => {
       });
     }
 
-    console.log(`✅ Fetched ${videos.length} understanding video(s) for level ${levelId}`);
-    res.json(videos);
+    const signed = await Promise.all(videos.map(withSignedVideo));
+    console.log(`✅ Fetched ${signed.length} understanding video(s) for level ${levelId}`);
+    res.json(signed);
   } catch (error) {
     console.error('❌ Error fetching understanding videos:', error);
     res.status(500).json({ error: 'Failed to fetch understanding videos', details: error.message });
@@ -61,7 +73,8 @@ exports.getUnderstandingVideo = async (req, res) => {
       return res.status(404).json({ error: 'Video not found' });
     }
 
-    res.json(videos[0]);
+    const signed = await withSignedVideo(videos[0]);
+    res.json(signed);
   } catch (error) {
     console.error('Error fetching understanding video:', error);
     res.status(500).json({ error: 'Failed to fetch understanding video', details: error.message });

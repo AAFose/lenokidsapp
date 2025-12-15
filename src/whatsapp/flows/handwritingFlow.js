@@ -5,20 +5,18 @@ const whatsappService = require('../services/whatsappService');
 
 async function handleMenuOption3(userPhone) {
   try {
-    const uncompletedHandwriting = await cosmosService.getUncompletedHandwriting(userPhone);
-    
-    if (!uncompletedHandwriting) {
-      await whatsappService.sendMessage(userPhone, 
-        '🅗🅐🅝🅓 🅦🅡🅘🅣🅘🅝🅖\n\n🤖 Sorry kiddo, I am current creating a topic, \nI appologize for any inconvinence, I will inform you when I am done. \n\n📌 Type 0 to return to 🏡menu');
-      return;
-    }
-
-    await userStateService.updateStepAndSubstep(userPhone, 'handwriting', 'yes');
-    await whatsappService.sendTemplateMessage(userPhone, 'handwriting_ready', {});
+    // Redirect to website for handwriting tracing functionality
+    await whatsappService.sendMessage(userPhone, 
+      '✍️ *Handwriting*\n\n' +
+      'For handwriting practice with tracing functionality, please visit our website:\n\n' +
+      '🌐 https://lenokids.co.za/handwriting\n\n' +
+      'You can use the Canva tracing functionality on our website to practice your handwriting!\n\n' +
+      '📌 Type *0* to return to the main menu.');
+    await userStateService.resetUserState(userPhone);
   } catch (error) {
     console.error('Error in handleMenuOption3:', error);
     await whatsappService.sendMessage(userPhone, 
-      '🤖 I am working on fixing this issue, The service will be back soon! I appologize for any inconvinence 🙇‍♀️💌');
+      '🤖 I am working on fixing this issue, The service will be back soon! I apologize for any inconvenience 🙇‍♀️💌');
   }
 }
 

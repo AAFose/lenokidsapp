@@ -107,6 +107,19 @@ exports.updateSpeakingLevel = async (req, res) => {
     const { levelId } = req.params;
     const { levelName, levelOrder, topic, description } = req.body;
 
+    // Get existing level to determine partition key and preserve other fields
+    const existingLevels = await cosmosService.query('speakingLevels', {
+      query: 'SELECT * FROM c WHERE c.level_id = @levelId',
+      parameters: [{ name: '@levelId', value: Number(levelId) }]
+    });
+
+    if (existingLevels.length === 0) {
+      return res.status(404).json({ error: 'Level not found' });
+    }
+
+    const existing = existingLevels[0];
+    const partitionKey = existing.level_id;
+
     const updates = {
       levelName: levelName,
       level_name: levelName,
@@ -118,7 +131,9 @@ exports.updateSpeakingLevel = async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    const updated = await cosmosService.updateItem('speakingLevels', levelId, levelId, updates);
+    const merged = { ...existing, ...updates };
+
+    const updated = await cosmosService.updateItem('speakingLevels', existing.id, partitionKey, merged);
     res.json({ success: true, level: updated });
   } catch (error) {
     console.error('Error updating speaking level:', error);
@@ -130,7 +145,19 @@ exports.updateSpeakingLevel = async (req, res) => {
 exports.deleteSpeakingLevel = async (req, res) => {
   try {
     const { levelId } = req.params;
-    await cosmosService.deleteItem('speakingLevels', levelId, levelId);
+
+    // Get existing level to determine partition key
+    const existingLevels = await cosmosService.query('speakingLevels', {
+      query: 'SELECT * FROM c WHERE c.level_id = @levelId',
+      parameters: [{ name: '@levelId', value: Number(levelId) }]
+    });
+
+    if (existingLevels.length === 0) {
+      return res.status(404).json({ error: 'Level not found' });
+    }
+
+    const existing = existingLevels[0];
+    await cosmosService.deleteItem('speakingLevels', existing.id, existing.level_id);
     res.json({ success: true, message: 'Level deleted successfully' });
   } catch (error) {
     console.error('Error deleting speaking level:', error);
@@ -185,7 +212,7 @@ exports.updateSpeakingExercise = async (req, res) => {
     // Get existing exercise to get level_id for partition key
     const existingExercise = await cosmosService.query('speakingExercises', {
       query: 'SELECT * FROM c WHERE c.exercise_id = @exerciseId',
-      parameters: [{ name: '@exerciseId', value: String(exerciseId) }]
+      parameters: [{ name: '@exerciseId', value: Number(exerciseId) }]
     });
 
     if (existingExercise.length === 0) {
@@ -212,7 +239,9 @@ exports.updateSpeakingExercise = async (req, res) => {
       updates.level_id = Number(levelId);
     }
 
-    const updated = await cosmosService.updateItem('speakingExercises', existingExercise[0].id, partitionKey, updates);
+    const merged = { ...existingExercise[0], ...updates };
+
+    const updated = await cosmosService.updateItem('speakingExercises', existingExercise[0].id, partitionKey, merged);
     res.json({ success: true, exercise: updated });
   } catch (error) {
     console.error('Error updating speaking exercise:', error);
@@ -228,7 +257,7 @@ exports.deleteSpeakingExercise = async (req, res) => {
     // Get existing exercise to get level_id for partition key
     const existingExercise = await cosmosService.query('speakingExercises', {
       query: 'SELECT * FROM c WHERE c.exercise_id = @exerciseId',
-      parameters: [{ name: '@exerciseId', value: String(exerciseId) }]
+      parameters: [{ name: '@exerciseId', value: Number(exerciseId) }]
     });
 
     if (existingExercise.length === 0) {

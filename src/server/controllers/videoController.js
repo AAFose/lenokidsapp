@@ -1,6 +1,6 @@
 // controllers/videoController.js - Updated for Cosmos DB
 const cosmosService = require('../services/cosmosService');
-const { getAzureBlobUrlWithSAS, isAzureBlobUrl } = require('../config/azure');
+const { getAzureBlobUrlWithSAS, isAzureBlobUrl, getBlobNameFromUrl } = require('../config/azure');
 
 exports.getAllVideos = async (req, res) => {
   try {
@@ -12,8 +12,8 @@ exports.getAllVideos = async (req, res) => {
       let videoUrl = video.url;
       if (isAzureBlobUrl(videoUrl)) {
         try {
-          const blobName = videoUrl.split('/').pop().split('?')[0];
-          videoUrl = await getAzureBlobUrlWithSAS(blobName, 'videos', 60);
+          const blobName = getBlobNameFromUrl(videoUrl);
+          videoUrl = await getAzureBlobUrlWithSAS(blobName, 'videos', 240);
         } catch (error) {
           console.error(`Error generating SAS for video ${video.videoid}:`, error);
         }

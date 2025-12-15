@@ -242,3 +242,111 @@ export const stopSpeaking = () => {
   }
 };
 
+/**
+ * Check if SpeechRecognition is supported
+ */
+export const isSpeechRecognitionSupported = () => {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return Boolean(SpeechRec);
+};
+
+/**
+ * Start speech recognition (one-shot) using Web Speech API
+ * @param {Object} options
+ * @param {string} options.lang - language code (default en-US)
+ * @param {number} options.timeoutMs - max duration in ms (default 8000)
+ * @returns {Promise<{transcript: string, confidence: number}>}
+ */
+export const startSpeechRecognition = ({ lang = 'en-US', timeoutMs = 8000 } = {}) => {
+  return new Promise((resolve, reject) => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      reject(new Error('Speech recognition not supported'));
+      return;
+    }
+
+    const recognition = new SpeechRec();
+    recognition.lang = lang;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    let timeoutId = null;
+
+    const cleanup = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+    };
+
+    recognition.onresult = (event) => {
+      cleanup();
+      const result = event.results[0][0];
+      resolve({ transcript: result.transcript || '', confidence: result.confidence || 0 });
+    };
+
+    recognition.onerror = (event) => {
+      cleanup();
+      reject(new Error(event.error || 'Speech recognition error'));
+    };
+
+    recognition.onend = () => {
+      cleanup();
+    };
+
+    timeoutId = setTimeout(() => {
+      try { recognition.stop(); } catch (_) {}
+      cleanup();
+      reject(new Error('Speech recognition timed out'));
+    }, timeoutMs);
+
+    try {
+      recognition.start();
+    } catch (err) {
+      cleanup();
+      reject(err);
+    }
+  });
+};
+
+/**
+ * Compute normalized Levenshtein similarity between 0 and 1
+ * @param {string} a
+ * @param {string} b
+ */
+export const similarity = (a, b) => {
+  const s1 = (a || '').trim().toLowerCase();
+  const s2 = (b || '').trim().toLowerCase();
+  if (!s1 && !s2) return 1;
+  if (!s1 || !s2) return 0;
+
+  const len1 = s1.length;
+  const len2 = s2.length;
+  const dist = levenshtein(s1, s2);
+  const maxLen = Math.max(len1, len2);
+  return 1 - dist / maxLen;
+};
+
+/**
+ * Levenshtein distance (iterative DP)
+ */
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+  return dp[m][n];
+}
+

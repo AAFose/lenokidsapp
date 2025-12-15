@@ -125,11 +125,13 @@ class WhatsAppService {
   // Send main menu
   async sendMenu(phoneNumber) {
     const menuText = `*🏠 LenoKids Main Menu*\n\n` +
-      `*1* - Classes & Games 📚🎮\n` +
-      `*2* - Story Telling 📖\n` +
-      `*3* - Handwriting ✍️\n` +
-      `*4* - Dictionary 📖\n` +
-      `*5* - Spelling Practice ✏️\n\n*6* - Understanding (Maths) 📐\n*7* - Speaking Practice 🎤\n\n` +
+      `*1* - Classes 📚\n` +
+      `*2* - Games 🎮\n` +
+      `*3* - Storytelling 📖\n` +
+      `*4* - Handwriting ✍️\n` +
+      `*5* - Spelling 🔠\n` +
+      `*6* - Speaking 🗣️\n` +
+      `*7* - Understanding 🧠\n\n` +
       `*0* - Back to Menu\n` +
       `*#u* - Update Profile\n` +
       `*#s* - Subscription Info`;

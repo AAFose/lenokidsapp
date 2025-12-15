@@ -40,9 +40,15 @@ async function generate_response(request, queryResults) {
 
     console.log(`📨 Processing message from ${userPhone}: "${userMessage}" (Step: ${step}, Substep: ${substep}, Tracker: ${tracker})`);
 
-    // Handle menu commands (hello, hey, hi, menu, 0)
-    if (['hello', 'hey', 'hi', 'menu', '0'].includes(userMessage.toLowerCase()) && 
-        !['new', 't&c', 'name', 'location', 'grade', 'age'].includes(tracker)) {
+    // Handle menu commands (hello, hey, hi, menu, 0, start)
+    if (['hello', 'hey', 'hi', 'menu', '0', 'start'].includes(userMessage.toLowerCase()) && 
+        !['new', 't&c', 'name', 'surname', 'location', 'grade', 'age', 'school', 'parentemail'].includes(tracker)) {
+      
+      // If it's a greeting and user is new, start registration
+      if (['hello', 'hey', 'hi', 'start'].includes(userMessage.toLowerCase()) && step === 'menu' && !tracker) {
+        await registrationFlow.handleNew(userPhone);
+        return;
+      }
       
       await userStateService.resetUserState(userPhone);
       await whatsappService.sendMenu(userPhone);
@@ -92,34 +98,51 @@ async function handleMenuStep(userPhone, userMessage, tracker) {
     await registrationFlow.handleTandC(userPhone, messageLower);
   } else if (tracker === 'name') {
     await registrationFlow.handleName(userPhone, userMessage);
+  } else if (tracker === 'surname') {
+    await registrationFlow.handleSurname(userPhone, userMessage);
   } else if (tracker === 'age') {
     await registrationFlow.handleAge(userPhone, userMessage);
   } else if (tracker === 'grade') {
     await registrationFlow.handleGrade(userPhone, userMessage);
-  } else if (tracker === 'parentemail') {
-    await registrationFlow.handleParentEmail(userPhone, userMessage);
+  } else if (tracker === 'school') {
+    await registrationFlow.handleSchool(userPhone, userMessage);
   } else if (tracker === 'location') {
     await registrationFlow.handleLocation(userPhone, userMessage);
+  } else if (tracker === 'parentemail') {
+    // Handle skip for optional email
+    if (messageLower === 'skip' || messageLower === 'no' || messageLower === 'n') {
+      await registrationFlow.handleParentEmail(userPhone, '');
+    } else {
+      await registrationFlow.handleParentEmail(userPhone, userMessage);
+    }
   } else if (messageLower === '#u') {
     await registrationFlow.handleUpdateProfile(userPhone);
   } else if (messageLower === '#s') {
     await whatsappService.sendMessage(userPhone, 
       'Please following this link to learn about Lenokids Premiums and to make a payment: https://lenokids.co.za/pricing/');
   } else if (messageLower === '1') {
+    // Classes
     await classesGamesFlow.handleMenuOption1(userPhone);
   } else if (messageLower === '2') {
-    await storytellingFlow.handleMenuOption2(userPhone);
+    // Games - redirect to classes/games for now (can be separated later)
+    await classesGamesFlow.handleMenuOption1(userPhone);
   } else if (messageLower === '3') {
-    await handwritingFlow.handleMenuOption3(userPhone);
+    // Storytelling
+    await storytellingFlow.handleMenuOption2(userPhone);
   } else if (messageLower === '4') {
-    await defineFlow.handleMenuOption4(userPhone);
+    // Handwriting - redirect to website
+    await handwritingFlow.handleMenuOption3(userPhone);
   } else if (messageLower === '5') {
+    // Spelling
     await spellingFlow.handleMenuOption5(userPhone);
   } else if (messageLower === '6') {
-    await understandingFlow.handleMenuOption6(userPhone);
-  } else if (messageLower === '7') {
+    // Speaking
     await speakingFlow.handleMenuOption7(userPhone);
+  } else if (messageLower === '7') {
+    // Understanding
+    await understandingFlow.handleMenuOption6(userPhone);
   } else if (messageLower.startsWith('df ')) {
+    // Dictionary command (keep for backward compatibility)
     await defineFlow.handleDefineCommand(userPhone, userMessage);
   } else {
     await whatsappService.sendMessage(userPhone, 

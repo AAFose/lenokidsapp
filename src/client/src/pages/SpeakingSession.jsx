@@ -1,18 +1,16 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Mic, Volume2, Play, Square, CheckCircle, ChevronRight, Trophy, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Volume2, CheckCircle, ChevronRight, AlertCircle } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import axios from 'axios';
 import { API_URL } from '../config/api';
 import { 
-  requestMicrophoneAccess, 
-  recordAudio, 
-  stopMediaStream, 
   playAudio, 
   speakText, 
   stopSpeaking,
-  isMediaRecorderSupported,
-  isGetUserMediaSupported
+  isSpeechRecognitionSupported,
+  startSpeechRecognition,
+  similarity
 } from '../utils/speakingUtils';
 import '../styles/Speaking.css';
 
@@ -23,60 +21,57 @@ export default function SpeakingSession() {
   const { levelId, exerciseId } = useParams();
   const { addActivity, updateSkillLevel, addStars, child } = useAppContext();
 
+  const [levels, setLevels] = useState([]);
   const [level, setLevel] = useState(null);
   const [exercise, setExercise] = useState(null);
   const [exercises, setExercises] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Recording state
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordedAudio, setRecordedAudio] = useState(null);
-  const [recordedAudioUrl, setRecordedAudioUrl] = useState(null);
-  const [mediaStream, setMediaStream] = useState(null);
-  const [recorderControls, setRecorderControls] = useState(null);
-  const [recordingDuration, setRecordingDuration] = useState(0);
-  const recordingTimerRef = useRef(null);
-
   // Playback state
   const [isPlayingExample, setIsPlayingExample] = useState(false);
-  const [isPlayingRecording, setIsPlayingRecording] = useState(false);
 
-  // Completion state
-  const [exerciseComplete, setExerciseComplete] = useState(false);
-  const [completedExercises, setCompletedExercises] = useState(0);
+  const [speechSupported, setSpeechSupported] = useState(false);
 
-  // Browser compatibility
-  const [micSupported, setMicSupported] = useState(false);
+  // Derived: target text for this exercise
+  const textToSpeak = exercise?.text_to_speak || exercise?.textToSpeak || '';
+
+  // Speech recognition state
+  const [isListening, setIsListening] = useState(false);
+  const [lastTranscript, setLastTranscript] = useState('');
+  const [score, setScore] = useState(null);
+  const [scoreMessage, setScoreMessage] = useState('');
 
   useEffect(() => {
     // Check browser compatibility
-    setMicSupported(isMediaRecorderSupported() && isGetUserMediaSupported());
+    setSpeechSupported(isSpeechRecognitionSupported());
     loadSessionData();
 
     return () => {
       // Cleanup on unmount
-      if (mediaStream) {
-        stopMediaStream(mediaStream);
-      }
-      if (recordedAudioUrl) {
-        URL.revokeObjectURL(recordedAudioUrl);
-      }
       stopSpeaking();
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
-      }
     };
   }, [levelId, exerciseId]);
+
+  // When the exercise changes (new word), clear previous speaking results
+  useEffect(() => {
+    setLastTranscript('');
+    setScore(null);
+    setScoreMessage('');
+    // keep any top-level error as-is so other issues still show
+  }, [exercise?.exercise_id]);
 
   const loadSessionData = async () => {
     try {
       setLoading(true);
       setError('');
 
-      // Load level
+      // Load all levels and find current level
       const levelsRes = await axios.get(`${BASE_URL}/speaking/levels`);
-      const currentLevel = levelsRes.data.find(l => l.level_id === parseInt(levelId));
+      const levelsData = Array.isArray(levelsRes.data) ? levelsRes.data : [];
+      setLevels(levelsData);
+
+      const currentLevel = levelsData.find(l => String(l.level_id) === String(levelId));
       if (!currentLevel) {
         setError('Level not found');
         setLoading(false);
@@ -130,114 +125,104 @@ export default function SpeakingSession() {
     }
   }, [exercise]);
 
-  const handleStartRecording = useCallback(async () => {
-    try {
-      if (!micSupported) {
-        setError('Microphone recording is not supported in your browser. Please use Chrome or Firefox.');
-        return;
-      }
-
-      const stream = await requestMicrophoneAccess();
-      setMediaStream(stream);
-
-      const controls = recordAudio(stream, 60000); // Max 60 seconds
-      setRecorderControls(controls);
-
-      setIsRecording(true);
-      setRecordedAudio(null);
-      setRecordedAudioUrl(null);
-      setRecordingDuration(0);
-
-      // Start duration timer
-      recordingTimerRef.current = setInterval(() => {
-        setRecordingDuration(prev => prev + 1);
-      }, 1000);
-
-      // Handle recording completion
-      controls.then(result => {
-        setRecordedAudio(result.blob);
-        setRecordedAudioUrl(result.url);
-        setIsRecording(false);
-        setRecordingDuration(0);
-        if (recordingTimerRef.current) {
-          clearInterval(recordingTimerRef.current);
-        }
-        stopMediaStream(stream);
-      }).catch(err => {
-        console.error('Recording error:', err);
-        setIsRecording(false);
-        setRecordingDuration(0);
-        if (recordingTimerRef.current) {
-          clearInterval(recordingTimerRef.current);
-        }
-        stopMediaStream(stream);
-      });
-    } catch (err) {
-      console.error('Error starting recording:', err);
-      setError('Could not access microphone. Please check your permissions.');
+  const handleSubmitAndNext = useCallback(async () => {
+    if (!exercise) {
+      setError('Exercise data is missing. Please go back and try again.');
+      return;
     }
-  }, [micSupported]);
 
-  const handleStopRecording = useCallback(() => {
-    if (recorderControls && typeof recorderControls.stop === 'function') {
-      recorderControls.stop();
-    } else if (mediaStream) {
-      stopMediaStream(mediaStream);
-      setIsRecording(false);
-      setRecordingDuration(0);
-      if (recordingTimerRef.current) {
-        clearInterval(recordingTimerRef.current);
+    // Try to save progress, but even if it fails we still move the child forward
+    if (child && level) {
+      try {
+        await axios.post(`${BASE_URL}/speaking/reports`, {
+          childphonenumber: child.phonenumber || child.phone,
+          childId: child.id,
+          exerciseId: exercise.exercise_id,
+          levelId: level.level_id,
+          completed: true,
+          attempts: 1
+        });
+
+        addStars(5);
+        updateSkillLevel('Speaking', 2);
+        // Record activity for Parent Dashboard
+        addActivity({
+          type: 'Speaking',
+          topic: level.topic || 'Speaking practice',
+          score: 100,
+          timeSpent: 1,
+          description: `Completed ${level.topic} exercise: ${exercise.title || textToSpeak}`,
+        });
+      } catch (err) {
+        console.error('Error submitting exercise:', err);
+        // Show a gentle warning, but do not block navigation
+        setError('We could not save your progress, but you can still continue.');
       }
     }
-  }, [recorderControls, mediaStream]);
 
-  const handlePlayRecording = useCallback(async () => {
-    if (!recordedAudioUrl) return;
-    
+    // Go to next exercise or next level, otherwise back to dashboard
+    const currentIndex = exercises.findIndex(e => e.exercise_id === exercise.exercise_id);
+    if (currentIndex !== -1 && currentIndex < exercises.length - 1) {
+      // Next exercise in the same level
+      const nextExercise = exercises[currentIndex + 1];
+      navigate(`/speaking/${levelId}/${nextExercise.exercise_id}`);
+    } else {
+      // Last exercise in this level - move to next level if available
+      const currentLevelIndex = levels.findIndex(l => String(l.level_id) === String(level?.level_id));
+      if (currentLevelIndex !== -1 && currentLevelIndex < levels.length - 1) {
+        const nextLevel = levels[currentLevelIndex + 1];
+        navigate(`/speaking/${nextLevel.level_id}`);
+      } else {
+        // No more levels - back to speaking dashboard
+        navigate('/speaking');
+      }
+    }
+  }, [exercise, child, level, levelId, exercises, levels, addStars, updateSkillLevel, addActivity, navigate, textToSpeak]);
+
+  const handleCheckPronunciation = useCallback(async () => {
+    if (!speechSupported) {
+      setError('Speech recognition is not supported in this browser. Please try Chrome.');
+      return;
+    }
+    setIsListening(true);
+    setError('');
+    setScore(null);
+    setScoreMessage('');
     try {
-      setIsPlayingRecording(true);
-      await playAudio(recordedAudioUrl);
+      const { transcript, confidence } = await startSpeechRecognition({ lang: 'en-US', timeoutMs: 8000 });
+      setLastTranscript(transcript);
+      const expected = exercise?.text_to_speak || exercise?.textToSpeak || '';
+      const sim = similarity(expected, transcript);
+      const pct = Math.round(sim * 100);
+      setScore(pct);
+      if (pct >= 80) {
+        // High enough score – show success and let the child tap "Next Word"
+        setScoreMessage(`Great! You unlocked the next word. (${pct}%)`);
+      } else if (pct >= 60) {
+        setScoreMessage(`Good try! (${pct}%). Aim for 80%+`);
+      } else {
+        setScoreMessage(`Keep practicing. (${pct}%)`);
+      }
+      if (confidence !== undefined) {
+        // Optionally surface confidence
+        // setInfo(`Recognition confidence: ${(confidence * 100).toFixed(0)}%`);
+      }
     } catch (err) {
-      console.error('Error playing recording:', err);
+      console.error('Speech recognition error:', err);
+      const msg = err?.message || '';
+      if (msg.includes('no-speech')) {
+        setError('I could not hear anything. Please try again and speak clearly into the microphone.');
+      } else if (msg.includes('not-allowed')) {
+        setError('Microphone permission was blocked. Please allow mic access in your browser and try again.');
+      } else if (msg.includes('network')) {
+        setError('There was a network issue while listening. Please check your connection and try again.');
+      } else {
+        setError('Speech recognition failed. Please try again.');
+      }
     } finally {
-      setIsPlayingRecording(false);
+      setIsListening(false);
     }
-  }, [recordedAudioUrl]);
-
-  const handleRecordAgain = useCallback(() => {
-    setRecordedAudio(null);
-    setRecordedAudioUrl(null);
-    if (recordedAudioUrl) {
-      URL.revokeObjectURL(recordedAudioUrl);
-      setRecordedAudioUrl(null);
-    }
-  }, [recordedAudioUrl]);
-
-  const handleSubmit = useCallback(async () => {
-    if (!recordedAudio || !exercise || !child) return;
-
-    try {
-      // Record progress
-      await axios.post(`${BASE_URL}/speaking/reports`, {
-        childphonenumber: child.phonenumber || child.phone,
-        childId: child.id,
-        exerciseId: exercise.exercise_id,
-        levelId: level.level_id,
-        completed: true,
-        attempts: 1
-      });
-
-      addStars(5);
-      updateSkillLevel('Speaking', 2);
-      setExerciseComplete(true);
-      setCompletedExercises(prev => prev + 1);
-      
-      addActivity('Speaking', `Completed ${level.topic} exercise: ${exercise.title || exercise.text_to_speak || exercise.textToSpeak}`);
-    } catch (err) {
-      console.error('Error submitting exercise:', err);
-      setError('Failed to save progress. Please try again.');
-    }
-  }, [recordedAudio, exercise, child, level, addStars, updateSkillLevel, addActivity]);
+  }, [speechSupported, exercise, textToSpeak, handleSubmitAndNext]);
 
   const handleNextExercise = useCallback(() => {
     const currentIndex = exercises.findIndex(e => e.exercise_id === exercise.exercise_id);
@@ -278,8 +263,6 @@ export default function SpeakingSession() {
     );
   }
 
-  const textToSpeak = exercise?.text_to_speak || exercise?.textToSpeak || '';
-
   return (
     <div className="speaking-session">
       <header className="session-header">
@@ -288,14 +271,12 @@ export default function SpeakingSession() {
             <ArrowLeft size={18} className="back-icon" />
           </button>
           <div style={{ flex: 1 }}>
-            <h1 className="session-title">{exercise?.title || 'Speaking Practice'}</h1>
-            <div className="session-progress">
-              {exercises.length > 0 && exercise && (
-                <span>
-                  Exercise {exercises.findIndex(e => e.exercise_id === exercise.exercise_id) + 1} / {exercises.length}
-                </span>
-              )}
-            </div>
+            <h2 className="session-title">{exercise?.title || 'Speaking Practice'}</h2>
+            {exercises.length > 0 && exercise && (
+              <div className="session-progress">
+                Exercise {exercises.findIndex(e => e.exercise_id === exercise.exercise_id) + 1} of {exercises.length}
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -307,123 +288,101 @@ export default function SpeakingSession() {
       )}
 
       <main className="session-main">
-        {!exerciseComplete ? (
-          <>
-            {/* Exercise Content */}
-            <section className="exercise-section">
-              <div className="exercise-card">
-                <h2 className="exercise-text">{textToSpeak}</h2>
-                
-                {exercise?.hint && (
-                  <div className="exercise-hint">
-                    <AlertCircle size={16} />
-                    <span>Hint: {exercise.hint}</span>
-                  </div>
-                )}
+        <section className="exercise-section">
+          <div className="exercise-card">
+            <h2 className="exercise-text">{textToSpeak}</h2>
 
-                {/* Listen to Example */}
-                <div className="audio-controls">
-                  <button 
-                    onClick={handlePlayExample} 
-                    className="audio-button"
-                    disabled={isPlayingExample || isRecording}
-                  >
-                    <Volume2 size={20} />
-                    {isPlayingExample ? 'Playing...' : 'Listen to Example'}
-                  </button>
+            {exercise?.hint && (
+              <div className="exercise-hint">
+                <AlertCircle size={16} />
+                <span>Hint: {exercise.hint}</span>
+              </div>
+            )}
+
+            <div className="audio-controls">
+              <button
+                onClick={handlePlayExample}
+                className="audio-button"
+                disabled={isPlayingExample || isListening}
+              >
+                <Volume2 size={20} />
+                {isPlayingExample ? 'Playing...' : 'Listen to Example'}
+              </button>
+            </div>
+
+            <div className="recording-section">
+              <div className="pronunciation-check">
+                <div className="pronunciation-header">
+                  <h3>Say it out loud</h3>
+                  {!speechSupported && (
+                    <span style={{ color: '#dc2626', fontSize: '0.9em' }}>
+                      Speech recognition not supported in this browser.
+                    </span>
+                  )}
                 </div>
-
-                {/* Recording Section */}
-                {!micSupported && (
-                  <div className="warning-message">
-                    <AlertCircle size={20} />
-                    <p>Microphone recording is not supported in your browser. Please use Chrome, Firefox, or Edge.</p>
-                  </div>
-                )}
-
-                {micSupported && (
-                  <div className="recording-section">
-                    {!recordedAudio ? (
-                      <>
-                        {!isRecording ? (
-                          <button 
-                            onClick={handleStartRecording} 
-                            className="record-button start"
+                <button
+                  onClick={handleCheckPronunciation}
+                  className="secondary-button"
+                  disabled={isListening || !speechSupported}
+                >
+                  {isListening ? 'Listening...' : 'Tap and Speak'}
+                </button>
+                {lastTranscript && (
+                  <div className="pronunciation-result">
+                    <div className="pronunciation-summary">
+                      <div className="heard-text">
+                        <p className="label">We heard</p>
+                        <p className="value">“{lastTranscript}”</p>
+                      </div>
+                      {score !== null && (
+                        <div className="score-badge-wrapper">
+                          <p className="label">Your score</p>
+                          <div
+                            className={`score-badge ${
+                              score >= 80 ? 'score-great' : score >= 60 ? 'score-good' : 'score-try'
+                            }`}
                           >
-                            <Mic size={24} />
-                            Start Recording
-                          </button>
-                        ) : (
-                          <div className="recording-active">
-                            <button 
-                              onClick={handleStopRecording} 
-                              className="record-button stop"
-                            >
-                              <Square size={24} />
-                              Stop Recording
-                            </button>
-                            <div className="recording-indicator">
-                              <div className="pulse-dot"></div>
-                              <span>Recording... {recordingDuration}s</span>
-                            </div>
+                            <span>{score}%</span>
+                            <span className="score-badge-text">
+                              {score >= 80 ? 'Great!' : score >= 60 ? 'Keep going' : 'Try again'}
+                            </span>
                           </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="recording-complete">
-                        <div className="recording-actions">
-                          <button 
-                            onClick={handlePlayRecording} 
-                            className="play-recording-button"
-                            disabled={isPlayingRecording}
-                          >
-                            <Play size={20} />
-                            {isPlayingRecording ? 'Playing...' : 'Play Your Recording'}
-                          </button>
-                          <button 
-                            onClick={handleRecordAgain} 
-                            className="record-again-button"
-                          >
-                            Record Again
-                          </button>
                         </div>
-                        <button 
-                          onClick={handleSubmit} 
-                          className="submit-button"
+                      )}
+                    </div>
+
+                    {score !== null && (
+                      <p className="score-message">
+                        {scoreMessage}
+                      </p>
+                    )}
+
+                    {score !== null && score >= 80 && (
+                      <div className="next-word-row">
+                        <p className="next-word-text">
+                          🌟 Awesome job! Tap “Next Word” to practice the next one.
+                        </p>
+                        <button
+                          className="primary-button"
+                          type="button"
+                          onClick={handleSubmitAndNext}
                         >
-                          <CheckCircle size={20} />
-                          Submit & Continue
+                          Next Word <ChevronRight size={18} />
                         </button>
                       </div>
+                    )}
+
+                    {score !== null && score < 80 && (
+                      <p className="try-again-text">
+                        Tip: listen again and say it slowly and clearly.
+                      </p>
                     )}
                   </div>
                 )}
               </div>
-            </section>
-          </>
-        ) : (
-          /* Exercise Complete */
-          <section className="exercise-complete-section">
-            <div className="complete-card">
-              <div className="complete-icon">
-                <CheckCircle size={64} color="#22c55e" />
-              </div>
-              <h2 className="complete-title">Great Job! 🎉</h2>
-              <p className="complete-message">You've completed this exercise!</p>
-              <div className="complete-actions">
-                {exercises.findIndex(e => e.exercise_id === exercise.exercise_id) < exercises.length - 1 ? (
-                  <button className="primary-button" onClick={handleNextExercise}>
-                    Next Exercise <ChevronRight size={20} />
-                  </button>
-                ) : (
-                  <button className="primary-button" onClick={handleBackToDashboard}>
-                    Back to Dashboard
-                  </button>
-                )}
-              </div>
             </div>
-          </section>
-        )}
+          </div>
+        </section>
       </main>
     </div>
   );

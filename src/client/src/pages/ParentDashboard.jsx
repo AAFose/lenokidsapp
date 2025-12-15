@@ -1,11 +1,169 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Download, Mail, TrendingUp, Award, Calendar, FileText } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import '../styles/ParentDashboard.css';
+import axios from 'axios';
+import { API_URL } from '../config/api';
+
+const BASE_URL = API_URL;
 
 export function ParentDashboard() {
-  const { userData } = useAppContext();
+  const { userData, child } = useAppContext();
+
+  const [speakingProgress, setSpeakingProgress] = useState(null);
+  const [understandingProgress, setUnderstandingProgress] = useState(null);
+  const [handwritingProgress, setHandwritingProgress] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const displayName = child
+    ? `${child.name || ''} ${child.surname || ''}`.trim() || userData.name
+    : userData.name;
+
+  const memberSince = child?.createdAt
+    ? new Date(child.createdAt).toLocaleDateString()
+    : '—';
+
+  // Fetch per-feature progress for this child
+  useEffect(() => {
+    if (!child?.id) return;
+
+    const fetchProgress = async () => {
+      try {
+        setLoading(true);
+        setError('');
+
+        const [speakingRes, understandingRes, handwritingRes] = await Promise.all([
+          axios
+            .get(`${BASE_URL}/speaking/progress/${child.id}`)
+            .catch(() => ({ data: [] })),
+          axios
+            .get(`${BASE_URL}/understanding/progress/${child.id}`)
+            .catch(() => ({ data: [] })),
+          axios
+            .get(`${BASE_URL}/handwriting/progress/${child.id}`)
+            .catch(() => ({ data: [] })),
+        ]);
+
+        setSpeakingProgress(Array.isArray(speakingRes.data) ? speakingRes.data : []);
+        setUnderstandingProgress(Array.isArray(understandingRes.data) ? understandingRes.data : []);
+        setHandwritingProgress(Array.isArray(handwritingRes.data) ? handwritingRes.data : []);
+      } catch (err) {
+        console.error('Error loading parent progress:', err);
+        setError('Failed to load full progress data. Some cards may be limited.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProgress();
+  }, [child?.id]);
+
+  // Build dynamic chart data from recent activities (last 7 days)
+  const chartData = useMemo(() => {
+    const activities = userData.activities || [];
+    const today = new Date();
+
+    // Create 7 buckets for the last 7 days
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(today.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      days.push({ date: d, key });
+    }
+
+    const countsByDay = activities.reduce((acc, activity) => {
+      if (!activity.date) return acc;
+      const d = new Date(activity.date);
+      const key = d.toISOString().slice(0, 10);
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+
+    return days.map(({ date, key }) => {
+      const count = countsByDay[key] || 0;
+      // Map count to a 0–100 range for bar height (cap at 5 activities)
+      const value = Math.min(100, (count / 5) * 100);
+      const label = date.toLocaleDateString(undefined, { weekday: 'short' });
+      return { day: label, value, count };
+    });
+  }, [userData.activities]);
+
+  // Derive skill breakdown from per-feature progress
+  const skills = useMemo(() => {
+    const result = [];
+
+    // Speaking: percentage of completed exercises
+    if (Array.isArray(speakingProgress) && speakingProgress.length > 0) {
+      const totalExercises = speakingProgress.reduce(
+        (sum, lvl) => sum + (lvl.totalExercises || 0),
+        0
+      );
+      const completedExercises = speakingProgress.reduce(
+        (sum, lvl) => sum + (lvl.completedExercises || 0),
+        0
+      );
+      const score =
+        totalExercises > 0
+          ? Math.round((completedExercises / totalExercises) * 100)
+          : 0;
+      result.push({
+        skill: 'Speaking',
+        level: `${completedExercises}/${totalExercises} exercises`,
+        score,
+      });
+    }
+
+    // Understanding: average score across levels
+    if (Array.isArray(understandingProgress) && understandingProgress.length > 0) {
+      const levelsWithScore = understandingProgress.filter(
+        (lvl) => lvl.avgScore !== null && lvl.avgScore !== undefined
+      );
+      const avgScore =
+        levelsWithScore.length > 0
+          ? Math.round(
+              levelsWithScore.reduce((sum, lvl) => sum + (lvl.avgScore || 0), 0) /
+                levelsWithScore.length
+            )
+          : 0;
+      result.push({
+        skill: 'Understanding',
+        level: `${levelsWithScore.length} level(s)`,
+        score: avgScore,
+      });
+    }
+
+    // Handwriting: percentage of completed sessions
+    if (Array.isArray(handwritingProgress) && handwritingProgress.length > 0) {
+      const totalSessions = handwritingProgress.reduce(
+        (sum, lvl) => sum + (lvl.totalSessions || 0),
+        0
+      );
+      const completedSessions = handwritingProgress.reduce(
+        (sum, lvl) => sum + (lvl.completedSessions || 0),
+        0
+      );
+      const score =
+        totalSessions > 0
+          ? Math.round((completedSessions / totalSessions) * 100)
+          : 0;
+      result.push({
+        skill: 'Handwriting',
+        level: `${completedSessions}/${totalSessions} sessions`,
+        score,
+      });
+    }
+
+    // Fallback to existing static skillLevels if nothing from backend yet
+    if (result.length === 0 && Array.isArray(userData.skillLevels)) {
+      return userData.skillLevels;
+    }
+
+    return result;
+  }, [speakingProgress, understandingProgress, handwritingProgress, userData.skillLevels]);
 
   return (
     <div className="parent-dashboard">
@@ -34,12 +192,12 @@ export function ParentDashboard() {
               <div className="profile-details-wrapper">
                 <div className="avatar">{userData.avatar}</div>
                 <div className="profile-info">
-                  <h3>{userData.name} Anderson</h3>
+                  <h3>{displayName}</h3>
                   <div className="profile-details">
-                    <div>Age: {userData.age} years old</div>
-                    <div>Grade: {userData.grade}</div>
-                    <div>School: {userData.school}</div>
-                    <div>Member since: January 2025</div>
+                    <div>Age: {child?.age || userData.age} years old</div>
+                    <div>Grade: {child?.grade || userData.grade}</div>
+                    <div>School: {child?.school || userData.school}</div>
+                    <div>Member since: {memberSince}</div>
                   </div>
                 </div>
                 <button className="btn-edit">Edit Profile</button>
@@ -50,27 +208,18 @@ export function ParentDashboard() {
             <section className="card chart-card">
               <div className="chart-header">
                 <h2 className="section-title">Progress Over Time</h2>
-                <select className="chart-select">
-                  <option>Last 7 days</option>
-                  <option>Last 30 days</option>
-                  <option>Last 3 months</option>
-                  <option>All time</option>
+                <select className="chart-select" value="7" readOnly>
+                  <option value="7">Last 7 days</option>
                 </select>
               </div>
               <div className="chart-container">
                 <div className="chart">
-                  {[
-                    { day: 'Mon', value: 60 },
-                    { day: 'Tue', value: 80 },
-                    { day: 'Wed', value: 45 },
-                    { day: 'Thu', value: 90 },
-                    { day: 'Fri', value: 70 },
-                    { day: 'Sat', value: 100 },
-                    { day: 'Sun', value: 55 },
-                  ].map((item) => (
+                  {chartData.map((item) => (
                     <div key={item.day} className="chart-bar">
                       <div className="bar" style={{ height: `${item.value}%` }}>
-                        <div className="bar-label">{item.value}</div>
+                        <div className="bar-label">
+                          {item.count > 0 ? item.count : ''}
+                        </div>
                       </div>
                       <div className="day-label">{item.day}</div>
                     </div>
@@ -83,7 +232,7 @@ export function ParentDashboard() {
             {/* Skills Breakdown */}
             <section className="card skills-list">
               <h2 className="section-title">Skills Breakdown</h2>
-              {userData.skillLevels.map((item) => (
+              {skills.map((item) => (
                 <div key={item.skill} className="skill-card">
                   <div className="skill-header">
                     <div>

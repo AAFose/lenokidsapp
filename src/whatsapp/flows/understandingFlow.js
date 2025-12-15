@@ -2,6 +2,7 @@
 const userStateService = require('../../server/services/userStateService');
 const cosmosService = require('../../server/services/cosmosService');
 const whatsappService = require('../services/whatsappService');
+const { getAzureBlobUrlWithSAS, isAzureBlobUrl, getBlobNameFromUrl } = require('../../server/config/azure');
 const axios = require('axios');
 
 // Use environment variable or default
@@ -78,8 +79,15 @@ async function handleReady(userPhone, userMessage) {
 
 async function sendVideo(userPhone, video) {
   try {
+    const rawUrl = video.video_url || video.videoUrl;
+    let signedUrl = rawUrl;
+    if (rawUrl && isAzureBlobUrl(rawUrl)) {
+      const blobName = getBlobNameFromUrl(rawUrl);
+      signedUrl = await getAzureBlobUrlWithSAS(blobName, 'videos', 240);
+    }
+
     let message = `📐 *${video.title || 'Maths Lesson'}*\n\n`;
-    message += `📹 *Watch this video:*\n${video.video_url || video.videoUrl}\n\n`;
+    message += `📹 *Watch this video:*\n${signedUrl}\n\n`;
     
     if (video.description) {
       message += `${video.description}\n\n`;

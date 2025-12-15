@@ -1,6 +1,9 @@
-// controllers/loginController.js - Updated for Cosmos DB
+// controllers/loginController.js - Updated for Cosmos DB with OTP support for email or phone
 const cosmosService = require('../services/cosmosService');
+const validationService = require('../services/validationService');
 const nodemailer = require('nodemailer');
+const whatsappService = require('../../whatsapp/services/whatsappService');
+const { WHATSAPP_API_URL, WHATSAPP_ACCESS_TOKEN } = require('../config/whatsapp');
 
 const otpStore = {};
 
@@ -14,54 +17,180 @@ const transporter = nodemailer.createTransport({
 
 const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 
-exports.loginRequest = async (req, res) => {
-  const { name, email } = req.body;
+// Helper to normalize phone number (remove + and spaces)
+const normalizePhone = (phone) => {
+  if (!phone) return null;
+  return phone.replace(/[\s\-\(\)\+]/g, '');
+};
 
-  if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+exports.loginRequest = async (req, res) => {
+  const { name, email, phone } = req.body;
+
+  const safeName = (name && name.trim()) || 'Guest';
+  const whatsappConfigured = Boolean(WHATSAPP_API_URL && WHATSAPP_ACCESS_TOKEN);
+  const emailConfigured = Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+
+  // Need either email or phone
+  if (!email && !phone) {
+    return res.status(400).json({ error: 'Either email or phone number is required' });
+  }
+
+  // Validate email if provided
+  if (email && !validationService.isValidEmail(email)) {
+    return res.status(400).json({ error: 'Invalid email format' });
+  }
+
+  // Validate phone if provided
+  if (phone && !validationService.isValidPhoneNumber(phone)) {
+    return res.status(400).json({ error: 'Invalid phone number format' });
+  }
 
   try {
-    const registrations = await cosmosService.query('users', {
-      query: 'SELECT * FROM c WHERE c.name = @name AND c.parent_email = @email',
-      parameters: [
-        { name: '@name', value: name },
-        { name: '@email', value: email }
-      ]
-    });
+    const normalizedPhone = phone ? normalizePhone(phone) : null;
+    let child = null;
+    let provisional = false;
 
-    if (registrations.length === 0) {
-      return res.status(404).json({ error: 'No registration found with this name and email' });
+    // If email provided, try to find existing user (keep legacy flow)
+    if (email) {
+      const registrations = await cosmosService.query('users', {
+        query: 'SELECT * FROM c WHERE (c.parent_email = @email OR c.email = @email)',
+        parameters: [{ name: '@email', value: email }]
+      });
+      if (registrations.length > 0) {
+        child = registrations[0];
+      }
     }
 
-    const child = registrations[0];
+    // If phone provided, allow login even if not in DB
+    if (!child && normalizedPhone) {
+      const childByPhone = await cosmosService.getUserByPhone(normalizedPhone);
+      if (childByPhone) {
+        child = childByPhone;
+      } else {
+        // Provisional access without registration
+        provisional = true;
+        child = {
+          id: `guest_${normalizedPhone}`,
+          phonenumber: normalizedPhone,
+          phone: normalizedPhone,
+          name: safeName,
+          provisional: true,
+          note: 'To have a full profile you need to register.'
+        };
+      }
+    }
+
+    // If still not found and only email given, allow provisional access
+    if (!child && email) {
+      provisional = true;
+      child = {
+        id: `guest_email_${Date.now()}`,
+        email,
+        name: safeName,
+        provisional: true,
+        note: 'To have a full profile you need to register.'
+      };
+    }
+
     const otp = generateOTP();
-    otpStore[email] = { otp, child, expires: Date.now() + 10 * 60 * 1000 };
+    const identifier = email || normalizedPhone;
+    otpStore[identifier] = { otp, child, provisional, expires: Date.now() + 10 * 60 * 1000 };
 
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: email,
-      subject: 'Your LenoKids Login Code',
-      text: `Your login code is: ${otp}`,
-    });
+    // Send OTP via email if email provided
+    if (email) {
+      if (!emailConfigured) {
+        console.warn('EMAIL creds not configured; skipping email send');
+        if (normalizedPhone && whatsappConfigured) {
+          await whatsappService.sendMessage(
+            normalizedPhone,
+            `Your LenoKids login code is: ${otp}\n\nThis code will expire in 10 minutes.`
+          );
+          return res.json({ message: 'OTP sent to WhatsApp (email not configured)', method: 'whatsapp', provisional });
+        }
+        return res.status(500).json({ error: 'Email not configured. Please use phone/WhatsApp login.' });
+      }
+      try {
+        await transporter.sendMail({
+          from: process.env.EMAIL_USER,
+          to: email,
+          subject: 'Your LenoKids Login Code',
+          text: `Your login code is: ${otp}`
+        });
+        return res.json({ message: 'OTP sent to email', method: 'email', provisional });
+      } catch (emailErr) {
+        console.error('Error sending email OTP:', emailErr);
+        // If email fails and phone is provided, try phone
+        if (normalizedPhone) {
+          if (whatsappConfigured) {
+            await whatsappService.sendMessage(
+              normalizedPhone,
+              `Your LenoKids login code is: ${otp}\n\nThis code will expire in 10 minutes.`
+            );
+            return res.json({ message: 'OTP sent to WhatsApp', method: 'whatsapp', provisional });
+          }
+        }
+        return res.status(500).json({ error: 'Failed to send OTP via email' });
+      }
+    }
 
-    res.json({ message: 'OTP sent to email' });
+    // Send OTP via WhatsApp if phone provided
+    if (normalizedPhone) {
+      try {
+        if (whatsappConfigured) {
+          try {
+            await whatsappService.sendMessage(
+              normalizedPhone,
+              `Your LenoKids login code is: ${otp}\n\nThis code will expire in 10 minutes.`
+            );
+            return res.json({ message: 'OTP sent to WhatsApp', method: 'whatsapp', provisional });
+          } catch (whatsappErr) {
+            console.error('Error sending WhatsApp OTP:', whatsappErr?.response?.data || whatsappErr.message);
+            return res.status(500).json({ error: 'Failed to send OTP via WhatsApp. Check access token/phone number ID.' });
+          }
+        }
+        return res.status(500).json({ error: 'WhatsApp not configured for sending OTP' });
+      } catch (whatsappErr) {
+        console.error('Error sending WhatsApp OTP:', whatsappErr?.response?.data || whatsappErr.message);
+        return res.status(500).json({ error: 'Failed to send OTP via WhatsApp' });
+      }
+    }
+
+    return res.status(400).json({ error: 'Unable to send OTP' });
   } catch (err) {
-    console.error(err);
+    console.error('Login request error:', err);
     res.status(500).json({ error: 'Server error' });
   }
 };
 
 exports.loginVerify = (req, res) => {
-  const { email, otp } = req.body;
+  const { email, phone, otp } = req.body;
 
-  const record = otpStore[email];
-  if (!record) return res.status(400).json({ error: 'No OTP request found' });
-  if (Date.now() > record.expires) return res.status(400).json({ error: 'OTP expired' });
+  if (!otp) {
+    return res.status(400).json({ error: 'OTP is required' });
+  }
 
-  if (record.otp !== otp) return res.status(400).json({ error: 'Invalid OTP' });
+  const identifier = email || (phone ? normalizePhone(phone) : null);
+  if (!identifier) {
+    return res.status(400).json({ error: 'Email or phone is required' });
+  }
 
-  const { child } = record;
-  delete otpStore[email];
+  const record = otpStore[identifier];
+  if (!record) {
+    return res.status(400).json({ error: 'No OTP request found. Please request a new OTP.' });
+  }
+  
+  if (Date.now() > record.expires) {
+    delete otpStore[identifier];
+    return res.status(400).json({ error: 'OTP expired. Please request a new OTP.' });
+  }
 
-  res.json({ child });
+  if (record.otp !== otp) {
+    return res.status(400).json({ error: 'Invalid OTP' });
+  }
+
+  const { child, provisional } = record;
+  delete otpStore[identifier];
+
+  res.json({ child, provisional, message: provisional ? 'To have a profile you need to register.' : undefined });
 };
 

@@ -22,9 +22,26 @@ router.get('/', (req, res) => {
 
 // Verify webhook signature
 function verifySignature(req, res, buf) {
+  // Skip signature verification in development if secret is not set
+  if (process.env.NODE_ENV === 'development' && !WHATSAPP_APP_SECRET) {
+    return;
+  }
+
   const signature = req.headers['x-hub-signature-256'];
   if (!signature) {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('⚠️  Missing signature in development mode - skipping verification');
+      return;
+    }
     throw new Error('Missing signature');
+  }
+
+  if (!WHATSAPP_APP_SECRET) {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('⚠️  WHATSAPP_APP_SECRET not set in development mode - skipping verification');
+      return;
+    }
+    throw new Error('WHATSAPP_APP_SECRET not configured');
   }
 
   const hash = crypto
@@ -35,6 +52,10 @@ function verifySignature(req, res, buf) {
   const expectedSignature = `sha256=${hash}`;
   
   if (signature !== expectedSignature) {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('⚠️  Invalid signature in development mode - skipping verification');
+      return;
+    }
     throw new Error('Invalid signature');
   }
 }
